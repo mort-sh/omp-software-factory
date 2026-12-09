@@ -1,17 +1,72 @@
-# omp-software-factory
+<p align="center">
+  <img src="https://raw.githubusercontent.com/mort-sh/branding/refs/heads/main/logos/SOLID/SOLID_MORT_2.png" alt="Mort sigil" width="140">
+</p>
 
-An [Oh My Pi](https://github.com/can1357/oh-my-pi) plugin marketplace with one plugin: **omp-software-factory**, which makes [Beads](https://github.com/gastownhall/beads) (`bd`) the backbone of every omp session.
+<h1 align="center">software factory for omp</h1>
+
+<p align="center">
+  Makes <a href="https://github.com/gastownhall/beads">Beads</a> (<code>bd</code>) the backbone of every
+  <a href="https://omp.sh">omp</a> session: claim before you edit, close when done.
+</p>
+
+<p align="center">
+  <img src="docs/images/hero.svg" alt="omp with a Factory Claim card for acme-9k2, the prompt box, the status line &quot;✓ factory: strict · ⟳ acme-9k2 · 4 ready&quot;, and below it the software factory widget listing the claimed bead, three ready beads and &quot;+1 more ready&quot;" width="809">
+</p>
+
+An omp extension that pulls work from a Beads dependency graph, requires a claim before files are touched, asks for a
+close or handoff when the agent stops, and carries that state through compaction, `/branch` and resume. It does not
+replace `bd`, keeps no task list of its own, and never bricks a session: if `bd` is missing, the project has no
+`.beads/`, or `bd` errors or hangs, it shows one notice and stops enforcing.
+
+| Piece | What it does |
+|---|---|
+| **Protocol injection** | Adds a short work protocol and the live ready queue to the agent's context, so it picks up beads without being told to. |
+| **Claim gate** | Tracks which beads this session has claimed, whether the agent used `bd` in bash or the `factory_*` tools. In `strict`, blocks file edits until the session holds a claimed bead; the block message names the exact next step. |
+| **Stop gate** | Asks the agent to close or hand off its beads before it stops. |
+| **Status line** | Shows the level, bd health, this session's claimed beads (or `no claim` in `strict`) and the ready count, each state with a glyph from omp's symbol preset. |
+| **Widget** | Optional (`"widget": true`): a themed block below the editor with this session's claimed beads and the top three ready beads. It survives `/new` and `/resume`. |
+| **`/factory`** | Sets the level for a project or globally, shows a status card and runs `bd init`. |
+| **`factory_*` tools** | Let the agent claim, close, discover and plan beads, and read the queue. The tools draw their own cards in the transcript. |
+
+> [!NOTE]
+> Details, settings and limits are in the [full documentation](plugins/omp-software-factory/README.md).
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/mort-sh/branding/refs/heads/main/Icons/icon_med@0.25x.png" alt="" width="24">
+</p>
+
+## Install
 
 ```bash
 omp plugin marketplace add mort-sh/omp-software-factory
 omp plugin install omp-software-factory@omp-software-factory
 ```
 
-Fully restart omp afterwards, then run `/factory status`.
+> [!NOTE]
+> Fully restart omp after install. `/reload-plugins` does not initialize a newly installed extension module.
 
-- Plugin documentation: [plugins/omp-software-factory/README.md](plugins/omp-software-factory/README.md)
-- What was verified against omp and bd before building: [docs/VERIFIED.md](docs/VERIFIED.md)
+Then run `/factory status`.
 
-## License
+<p align="center">
+  <img src="https://raw.githubusercontent.com/mort-sh/branding/refs/heads/main/Icons/icon_med@0.25x.png" alt="" width="24">
+</p>
 
-MIT
+## Documentation
+
+- [plugins/omp-software-factory/README.md](plugins/omp-software-factory/README.md): requirements, levels, commands,
+  tools, settings, subagents, troubleshooting and limits.
+- [docs/VERIFIED.md](docs/VERIFIED.md): what was verified against omp and bd before building.
+- [docs/AUDIT.md](docs/AUDIT.md): the omp integration and TUI audit.
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/mort-sh/branding/refs/heads/main/Icons/icon_med@0.25x.png" alt="" width="24">
+</p>
+
+## Attribution
+
+Built on [Beads](https://github.com/gastownhall/beads) by gastownhall and [Oh My Pi](https://github.com/can1357/oh-my-pi).
+Licensed under [MIT](LICENSE).
+
+<p align="center">
+  <a href="https://github.com/mort-sh"><img src="https://raw.githubusercontent.com/mort-sh/branding/refs/heads/main/Set/0.25x/mort-divider-horizontal-thin@0.25x.png" alt="m0rt.sh" width="150"></a>
+</p>

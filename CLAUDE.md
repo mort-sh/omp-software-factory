@@ -60,18 +60,39 @@ This protocol applies when ending a Beads implementation workflow. It is subordi
 
 ## Build & Test
 
-_Add your build and test commands here_
-
 ```bash
-# Example:
-# npm install
-# npm test
+cd plugins/omp-software-factory
+bun install
+bun test            # unit tests, plus integration tests when bd is installed
+bun run typecheck   # tsc --noEmit
+bun run screenshots # regenerate docs/images/*.svg; rerun after changing src/ui.ts or src/render.tsx
+                    # (test/screenshots.test.ts fails on stale pictures)
 ```
 
 ## Architecture Overview
 
-_Add a brief overview of your project architecture_
+An Oh My Pi plugin marketplace with one extension, `plugins/omp-software-factory`, that makes Beads (`bd`) the backbone
+of omp sessions: it injects a work protocol, gates file edits on a claimed bead, asks for a close or handoff at stop, and
+exposes `/factory` and the `factory_*` tools. `src/index.ts` only wires modules together.
+
+```text
+src/
+  index.ts      entry point
+  hooks.ts      event handlers
+  gate.ts       pure tool_call classification and decisions
+  state.ts      session state and claim reconciliation
+  bd.ts         bd adapter (injected exec, --json, never throws)
+  config.ts     layered JSON config (defaults <- global <- project)
+  protocol.ts   prompt text builders
+  ui.ts         what the status line, widget, status card and tool cards say (pure)
+  render.tsx    terminal surfaces (widget, status card, tool cards): pi-tui nodes over ui.ts
+  command.ts    /factory command
+  tools.ts      factory_* tools
+```
 
 ## Conventions & Patterns
 
-_Add your project-specific conventions here_
+- Tabs for indentation; TypeScript with `.ts` import specifiers.
+- Pure modules (`gate.ts`, `protocol.ts`, `ui.ts`) do no I/O and import nothing from the host at runtime; `render.tsx` is the only module that imports pi-tui at runtime.
+- Every hook is wrapped so a failure degrades to a no-op; the extension must never brick a session.
+- `bd` is reached only through the adapter in `bd.ts`, which never throws and uses short timeouts.
