@@ -62,9 +62,11 @@ export function registerHooks(pi: ExtensionAPI, factory: Factory): void {
 		factory.noDatabaseNoted = false;
 	};
 
-	const onSession = async (ctx: ExtensionContext, detect: boolean) => {
+	/** `fresh`: a new or switched session. The host dropped every widget, so the UI is pushed again. */
+	const onSession = async (ctx: ExtensionContext, fresh: boolean) => {
 		try {
 			bind(ctx, true);
+			if (fresh) factory.forgetUi();
 			factory.reloadConfig(ctx.cwd);
 			try {
 				factory.realCwd = fs.realpathSync(ctx.cwd);
@@ -75,7 +77,7 @@ export function registerHooks(pi: ExtensionAPI, factory: Factory): void {
 				if (!factory.isSubagent && once(`config:${error}`)) ctx.ui.notify(`software-factory: ${error}`, "warning");
 			}
 			const keyBefore = factory.projectKey;
-			if (detect || factory.bd.health !== "ready") await factory.bd.detect();
+			if (fresh || factory.bd.health !== "ready") await factory.bd.detect();
 			else await factory.bd.refresh();
 			factory.detected = true;
 			// Claims depend on projectKey, which detect() may have just resolved.
@@ -123,6 +125,8 @@ export function registerHooks(pi: ExtensionAPI, factory: Factory): void {
 	pi.on("session_tree", async (_event, ctx) => onSession(ctx, false));
 	pi.on("session_shutdown", () => {
 		if (!factory.isSubagent && factory.sessionId) dropMainSession(factory.projectKey, factory.sessionId);
+		// Shutdown clears managed timers; a later session in this process starts the refresh again.
+		factory.intervalStarted = false;
 	});
 
 	pi.on("turn_start", () => {

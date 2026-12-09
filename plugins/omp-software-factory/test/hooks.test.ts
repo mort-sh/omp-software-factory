@@ -1,8 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { registerCommand } from "../src/command.ts";
 import { registerHooks } from "../src/hooks.ts";
+import type { WidgetMount } from "../src/render.tsx";
 import { CONTEXT_MESSAGE, Factory, resetRegistryForTests, STATE_ENTRY } from "../src/state.ts";
+import type { WidgetView } from "../src/ui.ts";
 import { factoryClaim, factoryClose, factoryDiscover, factoryPlan, factoryStatus } from "../src/tools.ts";
 import { bead, FAKE_BD, spawnExec, tempDir, writeJson } from "./helpers.ts";
 
@@ -14,6 +17,10 @@ interface Host {
 	ctx: any;
 	entries: any[];
 	status: Map<string, string | undefined>;
+	/** Every `setWidget` call, in order. */
+	widgets: { content: unknown; placement?: string }[];
+	/** Views the TUI widget was fed. */
+	views: WidgetView[];
 	notes: string[];
 	env: Record<string, string>;
 	fire: (name: string, event?: Record<string, unknown>, ctx?: any) => Promise<any>;
@@ -27,15 +34,20 @@ beforeEach(() => {
 });
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
-function host(options: { level?: string; kind?: "main" | "sub"; bin?: string; sessionId?: string; timeoutMs?: number } = {}): Host {
-	if (options.level) {
+function host(
+	options: { level?: string; widget?: boolean; mode?: string; kind?: "main" | "sub"; bin?: string; sessionId?: string; timeoutMs?: number } = {},
+): Host {
+	if (options.level || options.widget !== undefined) {
 		fs.mkdirSync(path.join(dir, ".omp"), { recursive: true });
-		fs.writeFileSync(path.join(dir, ".omp", "software-factory.json"), JSON.stringify({ level: options.level }));
+		fs.writeFileSync(path.join(dir, ".omp", "software-factory.json"), JSON.stringify({ level: options.level, widget: options.widget }));
 	}
 	const env: Record<string, string> = { FAKE_BD_DIR: dir, FAKE_BD_MODE: "ok" };
 	const entries: any[] = [];
 	const handlers = new Map<string, Handler>();
 	const status = new Map<string, string | undefined>();
+	const widgets: Host["widgets"] = [];
+	const views: WidgetView[] = [];
+	const widget: WidgetMount = { factory: () => "widget", update: view => views.push(view) };
 	const notes: string[] = [];
 	const factory = new Factory({
 		agentDir: path.join(dir, "agent"),
@@ -43,6 +55,7 @@ function host(options: { level?: string; kind?: "main" | "sub"; bin?: string; se
 		exec: (c, a, o) => spawnExec(env)(c, a, o),
 		appendEntry: (customType, data) => entries.push({ type: "custom", customType, data }),
 		bd: { bin: options.bin ?? FAKE_BD, env: {}, timeoutMs: options.timeoutMs ?? 3000 },
+		widget,
 	});
 	const pi: any = {
 		on: (name: string, handler: Handler) => handlers.set(name, handler),
@@ -53,18 +66,20 @@ function host(options: { level?: string; kind?: "main" | "sub"; bin?: string; se
 	const ctx = {
 		cwd: dir,
 		hasUI: true,
-		mode: "tui",
+		mode: options.mode ?? "tui",
 		agent: { kind: options.kind ?? "main", id: "Main", name: "main", depth: 0 },
 		sessionManager: { getSessionId: () => options.sessionId ?? "s1", getBranch: () => entries },
 		ui: {
 			notify: (m: string) => notes.push(m),
 			setStatus: (k: string, v: string | undefined) => status.set(k, v),
-			setWidget: () => undefined,
+			setWidget: (_key: string, content: unknown, opts?: { placement?: string }) => widgets.push({ content, placement: opts?.placement }),
+			// A preset without glyphs: status text reads as plain words.
+			theme: { symbols: { symbol: () => "" } },
 		},
 		setInterval: () => 0,
 	};
 	const fire = async (name: string, event: Record<string, unknown> = {}, c: any = ctx) => handlers.get(name)?.({ type: name, ...event }, c);
-	return { factory, handlers, ctx, entries, status, notes, env, fire };
+	return { factory, handlers, ctx, entries, status, widgets, views, notes, env, fire };
 }
 
 const edit = (h: Host, p = "src/a.ts") => h.fire("tool_call", { toolName: "write", toolCallId: "t", input: { path: p } });
@@ -109,7 +124,7 @@ describe("session start + injection", () => {
 		fs.rmSync(path.join(dir, ".beads"), { recursive: true });
 		const h = host({ level: "strict" });
 		await h.fire("session_start");
-		expect(h.status.get("software-factory")).toBe("factory: no bd");
+		expect(h.status.get("software-factory")).toBe("factory: bd not initialized");
 		expect((await h.fire("before_agent_start", { reason: "prompt" })).message.content).toContain("/factory init");
 		expect(await h.fire("before_agent_start", { reason: "prompt" })).toBeUndefined();
 		expect(await edit(h)).toBeUndefined();
@@ -209,7 +224,7 @@ describe("failure drills", () => {
 			expect(await h.fire("before_agent_start", { reason: "prompt" })).toBeUndefined();
 			expect(await h.fire("session_stop", {})).toBeUndefined();
 			expect(await h.fire("session.compacting", { sessionId: "s1", messages: [] })).toBeUndefined();
-			expect(h.status.get("software-factory")).toBe("factory: no bd");
+			expect(h.status.get("software-factory")).toBe("factory: bd error");
 			expect((await factoryClaim(h.factory, "fk-1")).isError).toBe(true);
 			h.env.FAKE_BD_MODE = "ok";
 			await h.factory.refresh();
@@ -342,5 +357,76 @@ describe("tools", () => {
 			expect(out.isError).toBe(true);
 			expect(out.content[0]?.text).toContain("/factory init");
 		}
+	});
+});
+
+describe("widget lifecycle", () => {
+	test("installed once, fed on change, installed again after /new or /resume", async () => {
+		writeJson(dir, "ready.json", [bead("fk-1"), bead("fk-2")]);
+		const h = host({ widget: true });
+		await h.fire("session_start");
+		expect(h.widgets).toHaveLength(1);
+		expect(typeof h.widgets[0]?.content).toBe("function");
+		expect(h.widgets[0]?.placement).toBe("belowEditor");
+		expect(h.views.at(-1)?.ready.map(b => b.id)).toEqual(["fk-1", "fk-2"]);
+
+		h.factory.applyDelta({ add: ["fk-1"], remove: [] });
+		expect(h.widgets).toHaveLength(1);
+		expect(h.views.at(-1)?.claimed.map(c => c.id)).toEqual(["fk-1"]);
+
+		// The host drops every widget on /new and /resume, then fires session_switch.
+		await h.fire("session_switch", { reason: "new" });
+		expect(h.widgets).toHaveLength(2);
+		expect(typeof h.widgets[1]?.content).toBe("function");
+		// Branch and tree navigation keep widgets.
+		await h.fire("session_branch");
+		expect(h.widgets).toHaveLength(2);
+	});
+	test("removed when the level goes off, installed again when it comes back", async () => {
+		writeJson(dir, "ready.json", [bead("fk-1")]);
+		const h = host({ widget: true });
+		await h.fire("session_start");
+		h.factory.setLevel("project", "off");
+		expect(h.widgets.at(-1)?.content).toBeUndefined();
+		h.factory.setLevel("project", "nudge");
+		expect(typeof h.widgets.at(-1)?.content).toBe("function");
+		expect(h.widgets).toHaveLength(3);
+	});
+	test("RPC gets plain lines", async () => {
+		writeJson(dir, "ready.json", [bead("fk-1")]);
+		const rpc = host({ widget: true, mode: "rpc" });
+		await rpc.fire("session_start");
+		expect(rpc.widgets.at(-1)?.content).toEqual(["software factory · nudge · 1 ready", "fk-1 P1 Title fk-1"]);
+		expect(rpc.views).toHaveLength(0);
+	});
+	test("off by default: no widget without the config key", async () => {
+		writeJson(dir, "ready.json", [bead("fk-1")]);
+		const h = host();
+		await h.fire("session_start");
+		expect(h.widgets).toHaveLength(0);
+	});
+});
+
+describe("/factory status", () => {
+	const run = async (mode: string) => {
+		writeJson(dir, "ready.json", [bead("fk-1")]);
+		const h = host({ mode });
+		await h.fire("session_start");
+		let handler: ((args: string, ctx: any) => Promise<void>) | undefined;
+		registerCommand({ registerCommand: (_name: string, cmd: any) => (handler = cmd.handler) } as any, h.factory);
+		const overlays: unknown[] = [];
+		await handler?.("status", { ...h.ctx, ui: { ...h.ctx.ui, custom: async (_f: unknown, options: unknown) => overlays.push(options) } });
+		return { h, overlays };
+	};
+	test("the interactive TUI opens the status card as an overlay", async () => {
+		const { h, overlays } = await run("tui");
+		expect(overlays).toEqual([{ overlay: true }]);
+		expect(h.notes).toHaveLength(0);
+	});
+	test("RPC clients get the report as text", async () => {
+		const { h, overlays } = await run("rpc");
+		expect(overlays).toHaveLength(0);
+		expect(h.notes.at(-1)).toContain("effective level: nudge");
+		expect(h.notes.at(-1)).toContain("ready: 1");
 	});
 });

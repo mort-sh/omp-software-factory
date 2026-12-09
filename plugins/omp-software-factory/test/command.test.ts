@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { parseCommand } from "../src/command.ts";
 import { hashText, stateBlock, staticProtocol, stopText } from "../src/protocol.ts";
-import { statusText, widgetLines } from "../src/ui.ts";
 
 describe("parseCommand", () => {
 	test("bare opens the picker", () => {
@@ -29,18 +28,7 @@ describe("parseCommand", () => {
 const b = (id: string, priority = 1) => ({ id, title: `T ${id}`, status: "open", priority, type: "task" });
 const snap = { ready: [b("p-1", 0), b("p-2"), b("p-3")], inProgress: [{ ...b("p-9"), status: "in_progress" }], blockedCount: 2, startedAt: 1, fetchedAt: 2, stale: false };
 
-describe("ui + protocol text", () => {
-	test("statusText", () => {
-		expect(statusText("strict", "ready", ["bd-a1b2"], 4)).toBe("factory: strict · bd-a1b2 · 4 ready");
-		expect(statusText("nudge", "ready", [], 0)).toBe("factory: nudge · 0 ready");
-		expect(statusText("nudge", "ready", ["a-1", "a-2", "a-3"], 1)).toBe("factory: nudge · a-1 +2 · 1 ready");
-		expect(statusText("off", "ready", ["a-1"], 4)).toBe("factory: off");
-		for (const h of ["no-binary", "no-database", "error"] as const) expect(statusText("strict", h, [], 0)).toBe("factory: no bd");
-	});
-	test("widget lists top 3 unclaimed", () => {
-		expect(widgetLines([b("p-1"), b("p-2"), b("p-3"), b("p-4")], ["p-2"])).toHaveLength(3);
-		expect(widgetLines([], [])).toBeUndefined();
-	});
+describe("protocol text", () => {
 	test("stateBlock caps the ready list and is hash-stable", () => {
 		const text = stateBlock(snap, ["p-9"], 2);
 		expect(text).toContain("p-9 [P1] T p-9");

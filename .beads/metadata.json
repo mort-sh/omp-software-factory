@@ -1,0 +1,7 @@
+{
+  "database": "dolt",
+  "backend": "dolt",
+  "dolt_mode": "embedded",
+  "dolt_database": "omp_software_factory",
+  "project_id": "68d931db-ca1f-44b5-b2e0-8df6bb15836e"
+}

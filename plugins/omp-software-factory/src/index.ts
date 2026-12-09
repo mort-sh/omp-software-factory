@@ -1,12 +1,14 @@
 /**
  * omp-software-factory: make Beads (bd) the backbone of every omp session.
- * This file only wires modules together; see hooks.ts, gate.ts, command.ts, tools.ts.
+ * This file only wires modules together: hooks.ts (events), gate.ts (edit gate), command.ts (/factory),
+ * tools.ts (factory_* tools), ui.ts (what the UI says, pure) and render.tsx (pi-tui widget, status card, tool cards).
  */
 import * as os from "node:os";
 import * as path from "node:path";
 import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
 import { cycleLevel, registerCommand } from "./command.ts";
 import { registerHooks } from "./hooks.ts";
+import { createWidget } from "./render.tsx";
 import { Factory } from "./state.ts";
 import { registerTools } from "./tools.ts";
 
@@ -26,6 +28,7 @@ export default function softwareFactory(pi: ExtensionAPI): void {
 		cwd: process.cwd(),
 		exec: (command, args, options) => pi.exec(command, args, options),
 		appendEntry: (customType, data) => pi.appendEntry(customType, data),
+		widget: createWidget(),
 	});
 
 	registerHooks(pi, factory);
