@@ -1,0 +1,331 @@
+/**
+ * Session state, claim reconciliation and the runtime container shared by
+ * hooks, tools and the /factory command.
+ */
+import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
+import { BdAdapter, type BdAdapterOptions, type ExecLike, type Snapshot } from "./bd.ts";
+import { type Level, type LoadedConfig, loadConfig, type Scope, writeLevel } from "./config.ts";
+import { bdInvocations } from "./gate.ts";
+import { statusText, widgetLines } from "./ui.ts";
+
+export const NAMESPACE = "io.github.mort-sh.omp-software-factory";
+export const STATE_ENTRY = `${NAMESPACE}.state`;
+export const CONTEXT_MESSAGE = `${NAMESPACE}.context`;
+export const STATUS_KEY = "software-factory";
+
+// ---------------------------------------------------------------------------
+// Process-wide registry. Module globals are shared between a parent session and
+// its subagent bindings, so children can see that their parent holds a claim.
+// ---------------------------------------------------------------------------
+
+const mainClaims = new Map<string, Map<string, ReadonlySet<string>>>();
+const notified = new Set<string>();
+
+export function publishMainClaims(project: string, sessionId: string, ids: Iterable<string>): void {
+	let sessions = mainClaims.get(project);
+	if (!sessions) {
+		sessions = new Map();
+		mainClaims.set(project, sessions);
+	}
+	const set = new Set(ids);
+	if (set.size === 0) sessions.delete(sessionId);
+	else sessions.set(sessionId, set);
+}
+
+export function dropMainSession(project: string, sessionId: string): void {
+	mainClaims.get(project)?.delete(sessionId);
+}
+
+export function projectHasMainClaim(project: string): boolean {
+	const sessions = mainClaims.get(project);
+	if (!sessions) return false;
+	for (const set of sessions.values()) if (set.size > 0) return true;
+	return false;
+}
+
+/** True the first time `key` is seen in this process. */
+export function once(key: string): boolean {
+	if (notified.has(key)) return false;
+	notified.add(key);
+	return true;
+}
+
+export function resetRegistryForTests(): void {
+	mainClaims.clear();
+	notified.clear();
+}
+
+// ---------------------------------------------------------------------------
+// Claim reconciliation from observed `bd` commands
+// ---------------------------------------------------------------------------
+
+const BOOLEAN_FLAGS: ReadonlySet<string> = new Set([
+	"--claim", "--claim-next", "--json", "--force", "--quiet", "-q", "--suggest-next", "--verbose", "-v",
+	"--no-auto", "--continue", "--sandbox", "--readonly", "--unassigned", "-u", "--brief",
+]);
+const ID_RE = /^[A-Za-z][A-Za-z0-9_]*-[A-Za-z0-9]+(?:\.[0-9]+)*$/;
+const CLAIMED_IN_OUTPUT_RE = /"id":\s*"([^"]+)"(?:(?!"id":)[^{}])*?"status":\s*"in_progress"/g;
+const FAILED_IN_OUTPUT_RE = /"id":\s*"([^"]+)"\s*,\s*"error"/g;
+
+interface ParsedBd {
+	sub: string;
+	ids: string[];
+	flags: Map<string, string | true>;
+}
+
+function parseBdArgs(argv: readonly string[]): ParsedBd | undefined {
+	const flags = new Map<string, string | true>();
+	const positional: string[] = [];
+	for (let i = 0; i < argv.length; i++) {
+		const arg = argv[i] ?? "";
+		if (arg.startsWith("-") && arg.length > 1) {
+			const eq = arg.indexOf("=");
+			if (eq > 0) flags.set(arg.slice(0, eq), arg.slice(eq + 1));
+			else if (BOOLEAN_FLAGS.has(arg) || i + 1 >= argv.length) flags.set(arg, true);
+			else flags.set(arg, argv[++i] ?? "");
+		} else {
+			positional.push(arg);
+		}
+	}
+	const sub = positional[0];
+	if (!sub) return undefined;
+	return { sub, ids: positional.slice(1).filter(p => ID_RE.test(p)), flags };
+}
+
+function matchAll(re: RegExp, text: string): string[] {
+	re.lastIndex = 0;
+	const out: string[] = [];
+	for (let m = re.exec(text); m; m = re.exec(text)) if (m[1]) out.push(m[1]);
+	return out;
+}
+
+export interface ClaimDelta {
+	add: string[];
+	remove: string[];
+}
+
+/** What a finished bash command did to this session's claims. */
+export function reconcileBdCommand(command: string, output: string, isError: boolean): ClaimDelta {
+	const add = new Set<string>();
+	const remove = new Set<string>();
+	const failed = new Set(matchAll(FAILED_IN_OUTPUT_RE, output));
+	for (const argv of bdInvocations(command)) {
+		const parsed = parseBdArgs(argv);
+		if (!parsed) continue;
+		const { sub, ids, flags } = parsed;
+		const ok = (id: string) => !failed.has(id);
+		if (sub === "update") {
+			const status = flags.get("--status") ?? flags.get("-s");
+			const assignee = flags.get("--assignee") ?? flags.get("-a");
+			if (flags.has("--claim")) {
+				if (!isError) for (const id of ids.filter(ok)) add.add(id);
+			} else if ((typeof status === "string" && status !== "in_progress") || assignee === "") {
+				if (!isError) for (const id of ids.filter(ok)) remove.add(id);
+			}
+		} else if (sub === "close") {
+			if (!isError) for (const id of ids.filter(ok)) remove.add(id);
+			if (flags.has("--claim-next") && !isError) for (const id of matchAll(CLAIMED_IN_OUTPUT_RE, output)) add.add(id);
+		} else if (sub === "ready" && flags.has("--claim")) {
+			if (!isError) for (const id of matchAll(CLAIMED_IN_OUTPUT_RE, output)) add.add(id);
+		} else if (sub === "reopen" || sub === "delete") {
+			if (!isError) for (const id of ids) remove.add(id);
+		}
+	}
+	for (const id of remove) add.delete(id);
+	return { add: [...add], remove: [...remove] };
+}
+
+/** Rebuild the claimed list from a session branch: the last state entry wins. */
+export function rebuildClaims(entries: readonly unknown[]): string[] {
+	for (let i = entries.length - 1; i >= 0; i--) {
+		const entry = entries[i] as { type?: unknown; customType?: unknown; data?: unknown } | null | undefined;
+		if (!entry || entry.type !== "custom" || entry.customType !== STATE_ENTRY) continue;
+		const data = entry.data as { claimed?: unknown } | undefined;
+		if (!data || !Array.isArray(data.claimed)) return [];
+		return [...new Set(data.claimed.filter((id): id is string => typeof id === "string" && id.length > 0))];
+	}
+	return [];
+}
+
+/** Level the protocol message was last injected at on this branch, if any. */
+export function injectedProtocolLevel(entries: readonly unknown[]): string | undefined {
+	for (let i = entries.length - 1; i >= 0; i--) {
+		const entry = entries[i] as { type?: unknown; customType?: unknown; details?: unknown } | null | undefined;
+		if (!entry) continue;
+		if (entry.type === "compaction") return undefined;
+		if (entry.type !== "custom_message" || entry.customType !== CONTEXT_MESSAGE) continue;
+		const details = entry.details as { protocol?: unknown } | undefined;
+		if (details && typeof details.protocol === "string") return details.protocol;
+	}
+	return undefined;
+}
+
+// ---------------------------------------------------------------------------
+// Runtime
+// ---------------------------------------------------------------------------
+
+export interface FactoryOptions {
+	agentDir: string;
+	cwd: string;
+	exec: ExecLike;
+	appendEntry?: (customType: string, data: unknown) => void;
+	bd?: BdAdapterOptions;
+	now?: () => number;
+}
+
+export class Factory {
+	config: LoadedConfig;
+	readonly bd: BdAdapter;
+	readonly agentDir: string;
+
+	/** id -> time the claim was recorded (ms). */
+	readonly claimed = new Map<string, number>();
+	lastInjectedHash: string | undefined;
+	protocolLevel: string | undefined;
+	nudgedThisTurn = false;
+	stopNags = 0;
+	noDatabaseNoted = false;
+	isSubagent = false;
+	sessionId = "";
+	intervalStarted = false;
+	/** False until the first bd detection finishes, so the status line never flashes "no bd". */
+	detected = false;
+	#lastStatus: string | undefined;
+	#lastWidget: string | undefined;
+	ctx: ExtensionContext | undefined;
+
+	readonly #appendEntry: ((customType: string, data: unknown) => void) | undefined;
+	readonly #now: () => number;
+
+	constructor(options: FactoryOptions) {
+		this.agentDir = options.agentDir;
+		this.config = loadConfig(options.agentDir, options.cwd);
+		this.bd = new BdAdapter(options.exec, options.cwd, options.bd);
+		this.#appendEntry = options.appendEntry;
+		this.#now = options.now ?? Date.now;
+	}
+
+	get level(): Level {
+		return this.config.effective.level;
+	}
+
+	get cwd(): string {
+		return this.bd.cwd;
+	}
+
+	get projectKey(): string {
+		return this.bd.beadsDir ?? this.cwd;
+	}
+
+	get claimedIds(): string[] {
+		return [...this.claimed.keys()];
+	}
+
+	/** Active means the extension may inject, nudge or block. */
+	get active(): boolean {
+		return this.level !== "off" && this.bd.health === "ready";
+	}
+
+	reloadConfig(cwd?: string): void {
+		if (cwd && cwd !== this.bd.cwd) this.bd.setCwd(cwd);
+		this.config = loadConfig(this.agentDir, this.cwd);
+	}
+
+	/** Persist a level to one scope and apply it immediately. `undefined` removes the key (inherit). */
+	setLevel(scope: Scope, level: Level | undefined): void {
+		writeLevel(scope === "global" ? this.config.globalPath : this.config.projectPath, level);
+		this.reloadConfig();
+		this.updateUi();
+	}
+
+	/** Own claim, or (for subagents) a claim held by a main session on the same project. */
+	hasClaim(): boolean {
+		return this.claimed.size > 0 || (this.isSubagent && projectHasMainClaim(this.projectKey));
+	}
+
+	/** Replace the claim set. Restored claims pass `at = 0` so any fresh snapshot may prune them. */
+	setClaims(ids: readonly string[], persist: boolean, at: number = this.#now()): void {
+		this.claimed.clear();
+		for (const id of ids) this.claimed.set(id, at);
+		this.#afterClaimChange(persist);
+	}
+
+	/** Re-publish claims to the shared registry (the project key can change after detection). */
+	republishClaims(): void {
+		this.#afterClaimChange(false);
+	}
+
+	applyDelta(delta: ClaimDelta): boolean {
+		let changed = false;
+		for (const id of delta.remove) changed = this.claimed.delete(id) || changed;
+		for (const id of delta.add) {
+			if (!this.claimed.has(id)) changed = true;
+			this.claimed.set(id, this.#now());
+		}
+		if (changed) this.#afterClaimChange(true);
+		return changed;
+	}
+
+	#afterClaimChange(persist: boolean): void {
+		if (!this.isSubagent && this.sessionId) publishMainClaims(this.projectKey, this.sessionId, this.claimed.keys());
+		if (persist) {
+			try {
+				this.#appendEntry?.(STATE_ENTRY, { claimed: this.claimedIds });
+			} catch {
+				// Persistence is best effort; in-memory state stays authoritative.
+			}
+		}
+		this.updateUi();
+	}
+
+	/**
+	 * Drop claims the database no longer shows as in progress. Only trusts a
+	 * snapshot whose refresh began after the claim was recorded.
+	 */
+	pruneClaims(snapshot: Snapshot): boolean {
+		if (snapshot.stale) return false;
+		const live = new Set(snapshot.inProgress.map(b => b.id));
+		const gone: string[] = [];
+		for (const [id, at] of this.claimed) if (!live.has(id) && snapshot.startedAt > at) gone.push(id);
+		return gone.length > 0 ? this.applyDelta({ add: [], remove: gone }) : false;
+	}
+
+	/** Refresh the bd snapshot, reconcile claims, repaint the UI. Never throws. */
+	async refresh(): Promise<void> {
+		try {
+			if (this.bd.health === "no-binary" || this.bd.health === "no-database") {
+				this.updateUi();
+				return;
+			}
+			const snapshot = await this.bd.refresh();
+			this.pruneClaims(snapshot);
+		} catch {
+			// bd failures degrade to a stale snapshot; nothing to do here.
+		}
+		this.updateUi();
+	}
+
+	updateUi(): void {
+		const ctx = this.ctx;
+		if (!ctx || this.isSubagent) return;
+		try {
+			if (!ctx.hasUI || !this.detected) return;
+			const cfg = this.config.effective;
+			const status = statusText(this.level, this.bd.health, this.claimedIds, this.bd.snapshot.ready.length);
+			if (status !== this.#lastStatus) {
+				this.#lastStatus = status;
+				ctx.ui.setStatus(STATUS_KEY, status);
+			}
+			const widget = cfg.widget && this.active ? widgetLines(this.bd.snapshot.ready, this.claimedIds) : undefined;
+			const widgetKey = widget?.join("\n") ?? "";
+			if (widgetKey !== this.#lastWidget) {
+				this.#lastWidget = widgetKey;
+				ctx.ui.setWidget(STATUS_KEY, widget, { placement: "belowEditor" });
+			}
+		} catch {
+			// UI is decorative; never let it break a handler.
+		}
+	}
+}
+
+export type { ExtensionAPI, ExtensionContext };
