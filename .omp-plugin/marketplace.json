@@ -1,0 +1,22 @@
+{
+	"$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+	"name": "omp-software-factory",
+	"owner": {
+		"name": "mort-sh"
+	},
+	"metadata": {
+		"description": "Make Beads (bd) the backbone of every Oh My Pi session",
+		"pluginRoot": "./plugins"
+	},
+	"plugins": [
+		{
+			"name": "omp-software-factory",
+			"description": "Beads-driven workflow for omp: claim before you edit, close when done. Three enforcement levels (off / nudge / strict), switchable from the TUI.",
+			"version": "0.1.0",
+			"source": "./plugins/omp-software-factory",
+			"category": "development",
+			"license": "MIT",
+			"keywords": ["extension", "beads", "bd", "workflow", "tasks", "subagents"]
+		}
+	]
+}
