@@ -3,7 +3,7 @@ import type { Bead, Snapshot } from "./bd.ts";
 import type { Level } from "./config.ts";
 
 export const NUDGE_TEXT =
-	"No bead claimed. Claim one with `bd update <id> --claim` (or `bd ready --claim`) or create one with `bd create`, then continue.";
+	"No bead claimed. Claim one with `bd update <id> --claim` (or `bd ready --claim --json`) or create one with `bd create`, then continue.";
 
 export const NOT_INITIALIZED_TEXT =
 	"[software-factory] This project has no Beads database (.beads/), so work tracking is inactive. The user can run `/factory init` to set it up.";

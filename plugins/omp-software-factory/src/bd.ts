@@ -73,6 +73,48 @@ export function parseJson(text: string): BdResult {
 	return { ok: false, reason: "unparseable bd output" };
 }
 
+/** Every top-level JSON document found in `text`, in order. Tolerates interleaved non-JSON noise. */
+export function extractJsonDocs(text: string): unknown[] {
+	const docs: unknown[] = [];
+	let i = 0;
+	while (i < text.length) {
+		const ch = text[i];
+		if (ch !== "[" && ch !== "{") {
+			i++;
+			continue;
+		}
+		let depth = 0;
+		let inString = false;
+		let end = -1;
+		for (let j = i; j < text.length; j++) {
+			const c = text[j];
+			if (inString) {
+				if (c === "\\") j++;
+				else if (c === '"') inString = false;
+			} else if (c === '"') inString = true;
+			else if (c === "[" || c === "{") depth++;
+			else if (c === "]" || c === "}") {
+				depth--;
+				if (depth === 0) {
+					end = j;
+					break;
+				}
+			}
+		}
+		if (end < 0) {
+			i++;
+			continue;
+		}
+		try {
+			docs.push(JSON.parse(text.slice(i, end + 1)));
+			i = end + 1;
+		} catch {
+			i++;
+		}
+	}
+	return docs;
+}
+
 export function toBead(raw: unknown): Bead | undefined {
 	if (!isRecord(raw) || typeof raw.id !== "string" || raw.id.length === 0) return undefined;
 	const bead: Bead = {
@@ -140,6 +182,7 @@ export class BdAdapter {
 	readonly #env: Record<string, string | undefined>;
 	#cwd: string;
 	#refreshing: Promise<Snapshot> | undefined;
+	#generation = 0;
 
 	constructor(exec: ExecLike, cwd: string, options: BdAdapterOptions = {}) {
 		this.#exec = exec;
@@ -153,8 +196,13 @@ export class BdAdapter {
 		return this.#cwd;
 	}
 
+	/** Point at another project. Any in-flight refresh for the old one is discarded. */
 	setCwd(cwd: string): void {
+		if (cwd === this.#cwd) return;
 		this.#cwd = cwd;
+		this.#generation++;
+		this.#refreshing = undefined;
+		this.snapshot = EMPTY_SNAPSHOT;
 	}
 
 	/** Run `bd <args> --json`. Never throws. */
@@ -211,18 +259,22 @@ export class BdAdapter {
 
 	/** Refresh the cached snapshot. Concurrent calls share one run. A failure marks it stale; never throws. */
 	refresh(): Promise<Snapshot> {
-		this.#refreshing ??= this.#doRefresh().finally(() => {
-			this.#refreshing = undefined;
+		if (this.#refreshing) return this.#refreshing;
+		const run: Promise<Snapshot> = this.#doRefresh().finally(() => {
+			if (this.#refreshing === run) this.#refreshing = undefined;
 		});
-		return this.#refreshing;
+		this.#refreshing = run;
+		return run;
 	}
 
 	async #doRefresh(): Promise<Snapshot> {
 		const startedAt = Date.now();
+		const generation = this.#generation;
 		// Sequential on purpose: embedded-mode bd is single-writer and dislikes concurrent opens.
 		const ready = await this.run(["ready", "--limit", "50"]);
 		const inProgress = ready.ok ? await this.run(["list", "--status", "in_progress", "--limit", "0"]) : ready;
 		const blocked = inProgress.ok ? await this.run(["blocked"]) : inProgress;
+		if (generation !== this.#generation) return this.snapshot;
 		if (!ready.ok || !inProgress.ok) {
 			this.lastError = !ready.ok ? ready.reason : !inProgress.ok ? inProgress.reason : undefined;
 			this.snapshot = { ...this.snapshot, stale: true };

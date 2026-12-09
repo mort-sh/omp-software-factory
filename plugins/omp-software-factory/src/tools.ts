@@ -62,7 +62,10 @@ export async function factoryClaim(factory: Factory, id?: string): Promise<ToolO
 	const down = unavailable(factory);
 	if (down) return down;
 	const result = await factory.bd.claim(id?.trim() || undefined);
-	if (!result.ok) return fail(`Claim failed: ${result.reason}`, { id });
+	if (!result.ok) {
+		void factory.refresh(); // a hanging bd flips health here, which lifts the gate
+		return fail(`Claim failed: ${result.reason}`, { id });
+	}
 	factory.applyDelta({ add: [result.data.id], remove: [] });
 	void factory.refresh();
 	return ok(`Claimed ${describe(result.data)}. You may edit files now. Close it with factory_close when done.`, { bead: result.data });

@@ -82,19 +82,31 @@ Two plain JSON files. Project values win over global values, key by key.
 - Global: `<agent dir>/software-factory.json` (default `~/.omp/agent/software-factory.json`)
 - Project: `<project>/.omp/software-factory.json`
 
-```jsonc
+```json
 {
-  "level": "nudge",              // "off" | "nudge" | "strict"; omit in the project file to inherit
+  "level": "nudge",
   "strict": {
-    "allowPaths": [".beads/**", "AGENTS.md", "docs/**"], // editable without a claim
-    "gateBash": false            // also gate bash commands that look mutating
+    "allowPaths": [".beads/**", "AGENTS.md", "docs/**"],
+    "gateBash": false
   },
-  "inject": { "readyLimit": 7 }, // how many ready beads to show the agent
-  "stopGate": true,              // ask the agent to close its beads before stopping
-  "shortcut": "alt+shift+f",     // "" disables; changing it needs a restart
-  "widget": false                // show the top 3 ready beads below the editor
+  "inject": { "readyLimit": 7 },
+  "stopGate": true,
+  "shortcut": "alt+shift+f",
+  "widget": false
 }
 ```
+
+| Key | Meaning |
+| --- | --- |
+| `level` | `off`, `nudge` or `strict`. Omit it in the project file to inherit the global level |
+| `strict.allowPaths` | Globs (project-relative) that can be edited without a claim. `docs/` and `docs` both cover the whole directory |
+| `strict.gateBash` | Also gate bash commands that look mutating |
+| `inject.readyLimit` | How many ready beads to show the agent |
+| `stopGate` | Ask the agent to close its beads before stopping |
+| `shortcut` | Chord that cycles the project level. `""` disables it. Changing it needs a restart |
+| `widget` | Show the top 3 ready beads below the editor |
+
+The files must be strict JSON (no comments). A file that fails to parse is ignored with a warning and is never overwritten.
 
 `/factory` only writes the `level` key. Edit the files by hand for the rest; they are re-read at session start and on every `/factory` change.
 
@@ -118,6 +130,7 @@ Embedded-mode `bd` is single-writer. For heavy parallel fan-out, initialize Bead
 
 - Per-bead enforcement for subagents is prompt-level: omp does not expose the assignment text to `before_subagent_spawn`.
 - A subagent passes the gate when any main session in the same process holds a claim on the same project.
+- When a claim's bead id cannot be read from the command output (for example `bd ready --claim | jq ...`), the session adopts whichever beads became in progress by the next refresh.
 - Claim leases are not renewed. A long-held claim may show as expired in `bd`.
 - `gateBash` uses a conservative allowlist of read-only commands; anything unrecognized counts as mutating.
 - The stop gate asks at most twice per prompt and never hard-blocks.

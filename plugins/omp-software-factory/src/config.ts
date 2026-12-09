@@ -79,23 +79,29 @@ export function sanitize(raw: unknown): PartialConfig {
 	return out;
 }
 
-/** Read one layer. Missing, unreadable or malformed files yield `{}`. */
-export function readLayer(file: string): PartialConfig {
+type RawRead = { state: "missing" } | { state: "invalid"; error: string } | { state: "ok"; raw: Record<string, unknown> };
+
+function readRaw(file: string): RawRead {
+	let text: string;
 	try {
-		return sanitize(JSON.parse(fs.readFileSync(file, "utf8")));
+		text = fs.readFileSync(file, "utf8");
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") return { state: "missing" };
+		return { state: "invalid", error: `${file} could not be read: ${(error as Error).message}` };
+	}
+	try {
+		const parsed: unknown = JSON.parse(text);
+		if (isRecord(parsed)) return { state: "ok", raw: parsed };
+		return { state: "invalid", error: `${file} is not valid JSON config (expected an object)` };
 	} catch {
-		return {};
+		return { state: "invalid", error: `${file} is not valid JSON (comments are not supported); it is being ignored` };
 	}
 }
 
-/** Read the raw JSON object of a layer, preserving unknown keys for round-trips. */
-function readRaw(file: string): Record<string, unknown> {
-	try {
-		const parsed: unknown = JSON.parse(fs.readFileSync(file, "utf8"));
-		return isRecord(parsed) ? parsed : {};
-	} catch {
-		return {};
-	}
+/** Read one layer. Missing, unreadable or malformed files yield `{}`. */
+export function readLayer(file: string): PartialConfig {
+	const read = readRaw(file);
+	return read.state === "ok" ? sanitize(read.raw) : {};
 }
 
 function writeAtomic(file: string, data: Record<string, unknown>): void {
@@ -107,7 +113,10 @@ function writeAtomic(file: string, data: Record<string, unknown>): void {
 
 /** Set (or with `undefined`, remove) the `level` key of one layer file. Other keys are kept. */
 export function writeLevel(file: string, level: Level | undefined): void {
-	const raw = readRaw(file);
+	const read = readRaw(file);
+	// Never clobber a file we could not parse: the user's other settings live there.
+	if (read.state === "invalid") throw new Error(`${read.error}. Fix or delete it, then retry.`);
+	const raw = read.state === "ok" ? read.raw : {};
 	if (level === undefined) {
 		if (!("level" in raw)) return;
 		delete raw.level;
@@ -144,14 +153,22 @@ export interface LoadedConfig {
 	effective: FactoryConfig;
 	globalPath: string;
 	projectPath: string;
+	/** One message per layer file that exists but could not be parsed. */
+	errors: string[];
 }
 
 export function loadConfig(agentDir: string, cwd: string): LoadedConfig {
 	const globalPath = globalConfigPath(agentDir);
 	const projectPath = projectConfigPath(cwd);
-	const global = readLayer(globalPath);
-	const project = readLayer(projectPath);
-	return { global, project, effective: resolveConfig(global, project), globalPath, projectPath };
+	const errors: string[] = [];
+	const layer = (file: string): PartialConfig => {
+		const read = readRaw(file);
+		if (read.state === "invalid") errors.push(read.error);
+		return read.state === "ok" ? sanitize(read.raw) : {};
+	};
+	const global = layer(globalPath);
+	const project = layer(projectPath);
+	return { global, project, effective: resolveConfig(global, project), globalPath, projectPath, errors };
 }
 
 export function nextLevel(level: Level): Level {

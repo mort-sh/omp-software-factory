@@ -1,4 +1,5 @@
 /** Event handlers. Every handler is wrapped so a failure degrades to "do nothing". */
+import * as fs from "node:fs";
 import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
 import { decide, isBdCommand } from "./gate.ts";
 import { hashText, NOT_INITIALIZED_TEXT, stateBlock, staticProtocol, stopText } from "./protocol.ts";
@@ -65,6 +66,14 @@ export function registerHooks(pi: ExtensionAPI, factory: Factory): void {
 		try {
 			bind(ctx, true);
 			factory.reloadConfig(ctx.cwd);
+			try {
+				factory.realCwd = fs.realpathSync(ctx.cwd);
+			} catch {
+				factory.realCwd = undefined;
+			}
+			for (const error of factory.config.errors) {
+				if (!factory.isSubagent && once(`config:${error}`)) ctx.ui.notify(`software-factory: ${error}`, "warning");
+			}
 			const keyBefore = factory.projectKey;
 			if (detect || factory.bd.health !== "ready") await factory.bd.detect();
 			else await factory.bd.refresh();
@@ -168,6 +177,7 @@ export function registerHooks(pi: ExtensionAPI, factory: Factory): void {
 				toolName: event.toolName,
 				input: event.input as Record<string, unknown>,
 				cwd: ctx.cwd,
+				realCwd: factory.realCwd,
 				strict: factory.config.effective.strict,
 				hasClaim: factory.hasClaim(),
 				nudgedThisTurn: factory.nudgedThisTurn,

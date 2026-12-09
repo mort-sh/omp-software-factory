@@ -88,7 +88,10 @@ describe.skipIf(!hasBd)("real bd", () => {
 		// Release the claim the way stopText tells the agent to.
 		const release = await spawnExec(env)("bd", ["update", delta.add[0]!, "--status", "open", "--assignee", "", "--json"], { cwd: dir });
 		expect(release.code).toBe(0);
-		factory.applyDelta(reconcileBdCommand(`bd update ${delta.add[0]} --status open --assignee ""`, release.stdout, false));
+		const released = reconcileBdCommand(`bd update ${delta.add[0]} --status open --assignee ""`, release.stdout, false);
+		expect(released.remove).toEqual(delta.add);
+		factory.applyDelta(released);
+		expect(factory.claimedIds).toEqual([]);
 		await factory.refresh();
 		expect(factory.claimedIds).toEqual([]);
 		expect(factory.bd.snapshot.inProgress).toEqual([]);

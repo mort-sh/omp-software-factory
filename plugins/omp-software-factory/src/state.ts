@@ -3,7 +3,7 @@
  * hooks, tools and the /factory command.
  */
 import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
-import { BdAdapter, type BdAdapterOptions, type ExecLike, type Snapshot } from "./bd.ts";
+import { BdAdapter, type BdAdapterOptions, type ExecLike, extractJsonDocs, type Snapshot } from "./bd.ts";
 import { type Level, type LoadedConfig, loadConfig, type Scope, writeLevel } from "./config.ts";
 import { bdInvocations } from "./gate.ts";
 import { statusText, widgetLines } from "./ui.ts";
@@ -59,13 +59,15 @@ export function resetRegistryForTests(): void {
 // Claim reconciliation from observed `bd` commands
 // ---------------------------------------------------------------------------
 
-const BOOLEAN_FLAGS: ReadonlySet<string> = new Set([
-	"--claim", "--claim-next", "--json", "--force", "--quiet", "-q", "--suggest-next", "--verbose", "-v",
-	"--no-auto", "--continue", "--sandbox", "--readonly", "--unassigned", "-u", "--brief",
+/** bd flags that take a value. Unknown flags are treated as boolean, so a stray value can only over-claim (and is pruned). */
+const VALUE_FLAGS: ReadonlySet<string> = new Set([
+	"--actor", "--db", "--database", "--reason", "-r", "--reason-file", "--status", "-s", "--assignee", "-a",
+	"--notes", "--append-notes", "--design", "--priority", "-p", "--title", "--description", "-d", "--type", "-t",
+	"--limit", "-n", "--session", "--if-assignee", "--if-status", "--label", "-l", "--parent", "--deps", "--sort",
+	"--acceptance", "--estimate", "--due", "--defer", "--external-ref", "--body-file", "--metadata",
 ]);
-const ID_RE = /^[A-Za-z][A-Za-z0-9_]*-[A-Za-z0-9]+(?:\.[0-9]+)*$/;
-const CLAIMED_IN_OUTPUT_RE = /"id":\s*"([^"]+)"(?:(?!"id":)[^{}])*?"status":\s*"in_progress"/g;
-const FAILED_IN_OUTPUT_RE = /"id":\s*"([^"]+)"\s*,\s*"error"/g;
+const TEXT_CLAIM_RE = /Claimed issue:\s*([^\s—:,]+)/g;
+const TEXT_ALREADY_CLAIMED_RE = /already claimed/i;
 
 interface ParsedBd {
 	sub: string;
@@ -81,15 +83,38 @@ function parseBdArgs(argv: readonly string[]): ParsedBd | undefined {
 		if (arg.startsWith("-") && arg.length > 1) {
 			const eq = arg.indexOf("=");
 			if (eq > 0) flags.set(arg.slice(0, eq), arg.slice(eq + 1));
-			else if (BOOLEAN_FLAGS.has(arg) || i + 1 >= argv.length) flags.set(arg, true);
-			else flags.set(arg, argv[++i] ?? "");
+			else if (VALUE_FLAGS.has(arg) && i + 1 < argv.length) flags.set(arg, argv[++i] ?? "");
+			else flags.set(arg, true);
 		} else {
 			positional.push(arg);
 		}
 	}
 	const sub = positional[0];
 	if (!sub) return undefined;
-	return { sub, ids: positional.slice(1).filter(p => ID_RE.test(p)), flags };
+	return { sub, ids: positional.slice(1).filter(p => p.length > 0), flags };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Ids of top-level beads in one JSON document whose status is in_progress. Nested objects are ignored. */
+function inProgressIds(doc: unknown): string[] {
+	const items = Array.isArray(doc) ? doc : [doc];
+	const out: string[] = [];
+	for (const item of items) {
+		if (isRecord(item) && typeof item.id === "string" && item.status === "in_progress") out.push(item.id);
+	}
+	return out;
+}
+
+function failedIds(docs: readonly unknown[]): Set<string> {
+	const out = new Set<string>();
+	for (const doc of docs) {
+		if (!isRecord(doc) || !Array.isArray(doc.failed)) continue;
+		for (const item of doc.failed) if (isRecord(item) && typeof item.id === "string") out.add(item.id);
+	}
+	return out;
 }
 
 function matchAll(re: RegExp, text: string): string[] {
@@ -102,37 +127,65 @@ function matchAll(re: RegExp, text: string): string[] {
 export interface ClaimDelta {
 	add: string[];
 	remove: string[];
+	/** A claim ran but its bead id could not be read from the output: adopt newly in-progress beads on the next refresh. */
+	adopt?: boolean;
 }
 
 /** What a finished bash command did to this session's claims. */
 export function reconcileBdCommand(command: string, output: string, isError: boolean): ClaimDelta {
 	const add = new Set<string>();
 	const remove = new Set<string>();
-	const failed = new Set(matchAll(FAILED_IN_OUTPUT_RE, output));
-	for (const argv of bdInvocations(command)) {
+	let adopt = false;
+	if (isError) return { add: [], remove: [] };
+
+	const invocations = bdInvocations(command);
+	const docs = extractJsonDocs(output);
+	const failed = failedIds(docs);
+	const textClaims = matchAll(TEXT_CLAIM_RE, output);
+	const confirmed = new Set(docs.flatMap(inProgressIds));
+	const refused = TEXT_ALREADY_CLAIMED_RE.test(output);
+
+	/** Ids the claim at `index` produced: only from the document that belongs to that invocation. */
+	const claimedBy = (index: number): string[] => {
+		const ids = new Set(textClaims);
+		if (invocations.length === 1) for (const doc of docs) for (const id of inProgressIds(doc)) ids.add(id);
+		else if (docs.length === invocations.length) for (const id of inProgressIds(docs[index])) ids.add(id);
+		return [...ids];
+	};
+
+	for (const [index, argv] of invocations.entries()) {
 		const parsed = parseBdArgs(argv);
 		if (!parsed) continue;
 		const { sub, ids, flags } = parsed;
-		const ok = (id: string) => !failed.has(id);
+		// After a refusal, only ids the output confirms as in progress count.
+		const ok = (id: string) => !failed.has(id) && (!refused || confirmed.has(id));
 		if (sub === "update") {
 			const status = flags.get("--status") ?? flags.get("-s");
 			const assignee = flags.get("--assignee") ?? flags.get("-a");
 			if (flags.has("--claim")) {
-				if (!isError) for (const id of ids.filter(ok)) add.add(id);
+				for (const id of ids.filter(ok)) add.add(id);
 			} else if ((typeof status === "string" && status !== "in_progress") || assignee === "") {
-				if (!isError) for (const id of ids.filter(ok)) remove.add(id);
+				for (const id of ids.filter(id => !failed.has(id))) remove.add(id);
 			}
 		} else if (sub === "close") {
-			if (!isError) for (const id of ids.filter(ok)) remove.add(id);
-			if (flags.has("--claim-next") && !isError) for (const id of matchAll(CLAIMED_IN_OUTPUT_RE, output)) add.add(id);
+			for (const id of ids.filter(id => !failed.has(id))) remove.add(id);
+			if (flags.has("--claim-next")) {
+				const next = claimedBy(index).filter(id => !ids.includes(id));
+				if (next.length > 0) for (const id of next) add.add(id);
+				else adopt = true;
+			}
 		} else if (sub === "ready" && flags.has("--claim")) {
-			if (!isError) for (const id of matchAll(CLAIMED_IN_OUTPUT_RE, output)) add.add(id);
+			const got = claimedBy(index);
+			if (got.length > 0) for (const id of got) add.add(id);
+			else if (docs.length === 0 || invocations.length > 1) adopt = true;
 		} else if (sub === "reopen" || sub === "delete") {
-			if (!isError) for (const id of ids) remove.add(id);
+			for (const id of ids) remove.add(id);
 		}
 	}
 	for (const id of remove) add.delete(id);
-	return { add: [...add], remove: [...remove] };
+	const delta: ClaimDelta = { add: [...add], remove: [...remove] };
+	if (adopt) delta.adopt = true;
+	return delta;
 }
 
 /** Rebuild the claimed list from a session branch: the last state entry wins. */
@@ -190,6 +243,9 @@ export class Factory {
 	intervalStarted = false;
 	/** False until the first bd detection finishes, so the status line never flashes "no bd". */
 	detected = false;
+	/** Project directory with symlinks resolved; set at session start, read by the gate. */
+	realCwd: string | undefined;
+	#adopt: { baseline: Set<string>; at: number } | undefined;
 	#lastStatus: string | undefined;
 	#lastWidget: string | undefined;
 	ctx: ExtensionContext | undefined;
@@ -256,6 +312,9 @@ export class Factory {
 	}
 
 	applyDelta(delta: ClaimDelta): boolean {
+		if (delta.adopt && !this.bd.snapshot.stale) {
+			this.#adopt = { baseline: new Set(this.bd.snapshot.inProgress.map(b => b.id)), at: this.#now() };
+		}
 		let changed = false;
 		for (const id of delta.remove) changed = this.claimed.delete(id) || changed;
 		for (const id of delta.add) {
@@ -279,6 +338,20 @@ export class Factory {
 	}
 
 	/**
+	 * Bring claims in line with a fresh snapshot: adopt beads that became in
+	 * progress after a claim whose id we could not read, then prune dead claims.
+	 */
+	reconcileSnapshot(snapshot: Snapshot): void {
+		const pending = this.#adopt;
+		if (pending && !snapshot.stale && snapshot.startedAt >= pending.at) {
+			this.#adopt = undefined;
+			const fresh = snapshot.inProgress.map(b => b.id).filter(id => !pending.baseline.has(id) && !this.claimed.has(id));
+			if (fresh.length > 0) this.applyDelta({ add: fresh, remove: [] });
+		}
+		this.pruneClaims(snapshot);
+	}
+
+	/**
 	 * Drop claims the database no longer shows as in progress. Only trusts a
 	 * snapshot whose refresh began after the claim was recorded.
 	 */
@@ -298,7 +371,7 @@ export class Factory {
 				return;
 			}
 			const snapshot = await this.bd.refresh();
-			this.pruneClaims(snapshot);
+			this.reconcileSnapshot(snapshot);
 		} catch {
 			// bd failures degrade to a stale snapshot; nothing to do here.
 		}

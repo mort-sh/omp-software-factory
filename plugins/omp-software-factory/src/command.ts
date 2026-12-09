@@ -159,11 +159,11 @@ export function registerCommand(pi: ExtensionAPI, factory: Factory): void {
 						say(ctx, `factory: project override removed · effective ${factory.level}`);
 						break;
 					case "status":
-						if (!factory.detected) {
-							await factory.bd.detect();
-							factory.detected = true;
-						}
-						await factory.refresh();
+						// Always re-detect: this is how a mid-session `brew install beads` gets picked up.
+						await factory.bd.detect();
+						factory.detected = true;
+						factory.reconcileSnapshot(factory.bd.snapshot);
+						factory.updateUi();
 						say(ctx, statusReport(factory));
 						break;
 					case "init":
