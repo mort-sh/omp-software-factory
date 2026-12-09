@@ -4,6 +4,7 @@
  */
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { isRecord } from "./bd.ts";
 
 export type Level = "off" | "nudge" | "strict";
 export const LEVELS: readonly Level[] = ["off", "nudge", "strict"];
@@ -34,7 +35,7 @@ export const DEFAULTS: FactoryConfig = {
 	strict: { allowPaths: [".beads/**", "AGENTS.md", "docs/**"], gateBash: false },
 	inject: { readyLimit: 7 },
 	stopGate: true,
-	shortcut: "alt+shift+f",
+	shortcut: "alt+shift+s",
 	widget: false,
 };
 
@@ -48,10 +49,6 @@ export function globalConfigPath(agentDir: string): string {
 
 export function projectConfigPath(cwd: string): string {
 	return path.join(cwd, ".omp", CONFIG_FILE);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** Keep only well-typed known keys; anything else is dropped silently. */

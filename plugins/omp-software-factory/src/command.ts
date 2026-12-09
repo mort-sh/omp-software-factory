@@ -1,7 +1,9 @@
 /** `/factory` command: picker when bare in a UI, argument forms everywhere. */
 import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
 import { isLevel, type Level, LEVELS, nextLevel, type Scope } from "./config.ts";
+import { showStatusPanel } from "./render.tsx";
 import type { Factory } from "./state.ts";
+import { type ReportInput, statusReport } from "./ui.ts";
 
 export type ParsedCommand =
 	| { kind: "picker" }
@@ -39,19 +41,23 @@ export const USAGE = [
 	"/factory init [--stealth] [--yes]  run `bd init --skip-agents` in this project",
 ].join("\n");
 
-export function statusReport(factory: Factory): string {
+export function reportInput(factory: Factory): ReportInput {
 	const { config, bd } = factory;
 	const snap = bd.snapshot;
-	const lines = [
-		`effective level: ${factory.level}`,
-		`project (${config.projectPath}): ${config.project.level ?? "inherit"}`,
-		`global  (${config.globalPath}): ${config.global.level ?? "default (nudge)"}`,
-		`bd: ${bd.health}${bd.version ? ` (v${bd.version})` : ""}${bd.beadsDir ? ` · ${bd.beadsDir}` : ""}${bd.lastError ? ` · ${bd.lastError}` : ""}`,
-	];
-	if (bd.health === "ready") {
-		lines.push(`claimed: ${factory.claimedIds.join(", ") || "none"} · ready: ${snap.ready.length} · blocked: ${snap.blockedCount}${snap.stale ? " (stale)" : ""}`);
-	}
-	return lines.join("\n");
+	return {
+		level: factory.level,
+		source: config.project.level ? "project" : config.global.level ? "global" : "default",
+		project: { path: config.projectPath, level: config.project.level },
+		global: { path: config.globalPath, level: config.global.level },
+		health: bd.health,
+		version: bd.version,
+		beadsDir: bd.beadsDir,
+		lastError: bd.lastError,
+		claimed: factory.claimedIds,
+		readyCount: snap.ready.length,
+		blockedCount: snap.blockedCount,
+		stale: snap.stale,
+	};
 }
 
 function say(ctx: ExtensionContext, text: string, type: "info" | "warning" | "error" = "info"): void {
@@ -60,6 +66,7 @@ function say(ctx: ExtensionContext, text: string, type: "info" | "warning" | "er
 	} catch {
 		// ignore
 	}
+	// omp-lint-ignore IO003 -- print and JSON modes have no TUI to corrupt, and notify is a no-op there.
 	if (ctx.mode === "print" || ctx.mode === "json") process.stderr.write(`${text}\n`);
 }
 
@@ -69,7 +76,7 @@ const INHERIT = "inherit global";
 
 async function picker(ctx: ExtensionCommandContext, factory: Factory): Promise<void> {
 	if (!ctx.hasUI) {
-		say(ctx, `${statusReport(factory)}\n\n${USAGE}`);
+		say(ctx, `${statusReport(reportInput(factory))}\n\n${USAGE}`);
 		return;
 	}
 	const scopeLabel = await ctx.ui.select("Software factory: which scope?", [
@@ -84,7 +91,11 @@ async function picker(ctx: ExtensionCommandContext, factory: Factory): Promise<v
 		{ label: "strict", description: "block file edits until a bead is claimed" },
 	];
 	if (scope === "project") options.push({ label: INHERIT, description: "remove the project override" });
-	const choice = await ctx.ui.select(`Software factory level (${scopeLabel.toLowerCase()})`, options);
+	// Open on the scope's current value: its level, or "inherit global" for a project without an override.
+	const current = scope === "project" ? (factory.config.project.level ?? INHERIT) : (factory.config.global.level ?? "nudge");
+	const choice = await ctx.ui.select(`Software factory level (${scopeLabel.toLowerCase()})`, options, {
+		initialIndex: Math.max(0, options.findIndex(o => o.label === current)),
+	});
 	if (choice === undefined) return;
 	if (choice === INHERIT && scope === "project") {
 		factory.setLevel("project", undefined);
@@ -164,7 +175,9 @@ export function registerCommand(pi: ExtensionAPI, factory: Factory): void {
 						factory.detected = true;
 						factory.reconcileSnapshot(factory.bd.snapshot);
 						factory.updateUi();
-						say(ctx, statusReport(factory));
+						// The card is a terminal overlay; RPC, ACP and print mode get the same facts as text.
+						if (ctx.mode === "tui") await showStatusPanel(ctx, reportInput(factory));
+						else say(ctx, statusReport(reportInput(factory)));
 						break;
 					case "init":
 						await init(ctx, factory, parsed.stealth, parsed.yes);

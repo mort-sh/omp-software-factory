@@ -2,7 +2,9 @@
 import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
 import type { Bead } from "./bd.ts";
 import { stateBlock } from "./protocol.ts";
+import { toolCard } from "./render.tsx";
 import type { Factory } from "./state.ts";
+import { TOOL_LABELS } from "./ui.ts";
 
 interface ToolOutput {
 	content: { type: "text"; text: string }[];
@@ -175,7 +177,8 @@ export function registerTools(pi: ExtensionAPI, factory: Factory): void {
 	const statusParams = type({});
 	pi.registerTool<typeof statusParams>({
 		name: "factory_status",
-		label: "Factory Status",
+		...toolCard("factory_status"),
+		label: TOOL_LABELS.factory_status,
 		description: "Show the beads this session has claimed, the ready queue, and the blocked count.",
 		parameters: statusParams,
 		approval: "read",
@@ -188,7 +191,8 @@ export function registerTools(pi: ExtensionAPI, factory: Factory): void {
 	});
 	pi.registerTool<typeof claimParams>({
 		name: "factory_claim",
-		label: "Factory Claim",
+		...toolCard("factory_claim"),
+		label: TOOL_LABELS.factory_claim,
 		description: "Claim a bead before editing files. With no id, claims the highest-priority ready bead.",
 		parameters: claimParams,
 		approval: "write",
@@ -203,7 +207,8 @@ export function registerTools(pi: ExtensionAPI, factory: Factory): void {
 	});
 	pi.registerTool<typeof closeParams>({
 		name: "factory_close",
-		label: "Factory Close",
+		...toolCard("factory_close"),
+		label: TOOL_LABELS.factory_close,
 		description: "Close a claimed bead with a reason. Optionally claim the next ready bead.",
 		parameters: closeParams,
 		approval: "write",
@@ -220,7 +225,8 @@ export function registerTools(pi: ExtensionAPI, factory: Factory): void {
 	});
 	pi.registerTool<typeof discoverParams>({
 		name: "factory_discover",
-		label: "Factory Discover",
+		...toolCard("factory_discover"),
+		label: TOOL_LABELS.factory_discover,
 		description: "File newly discovered work as a bead linked (discovered-from) to the current bead.",
 		parameters: discoverParams,
 		approval: "write",
@@ -243,7 +249,8 @@ export function registerTools(pi: ExtensionAPI, factory: Factory): void {
 	});
 	pi.registerTool<typeof planParams>({
 		name: "factory_plan",
-		label: "Factory Plan",
+		...toolCard("factory_plan"),
+		label: TOOL_LABELS.factory_plan,
 		description: "Create an epic with child beads and dependencies between them in one call.",
 		parameters: planParams,
 		approval: "write",

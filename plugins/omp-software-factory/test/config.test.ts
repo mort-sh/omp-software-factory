@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { KeybindingsManager } from "@oh-my-pi/pi-coding-agent";
+import { decodeKey } from "@oh-my-pi/pi-tui/driver/input/keys";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -92,4 +94,19 @@ test("nextLevel cycles off -> nudge -> strict -> off", () => {
 	expect(nextLevel("off")).toBe("nudge");
 	expect(nextLevel("nudge")).toBe("strict");
 	expect(nextLevel("strict")).toBe("off");
+});
+
+describe("default shortcut", () => {
+	// Legacy terminals (tmux, Terminal.app, anything without the kitty protocol) send Alt+Shift+<letter> as
+	// ESC + the uppercase letter; pi-tui reads ESC B and ESC F as Alt+Left/Right, so those letters never arrive.
+	test("arrives as the same chord in legacy and kitty/CSI-u encodings, and omp binds nothing to it", () => {
+		const letter = /^alt\+shift\+([a-z])$/.exec(DEFAULTS.shortcut)?.[1];
+		if (!letter) throw new Error(`expected an alt+shift+<letter> default, got ${DEFAULTS.shortcut}`);
+		for (const kitty of [false, true]) {
+			for (const bytes of [`\x1b${letter.toUpperCase()}`, `\x1b[${letter.charCodeAt(0)};4u`, `\x1b[27;4;${letter.toUpperCase().charCodeAt(0)}~`]) {
+				expect(decodeKey(bytes, { kitty, backspaceIsCtrl: false })?.id).toBe(DEFAULTS.shortcut);
+			}
+		}
+		expect(Object.values(KeybindingsManager.inMemory().resolvedBindings()).flat()).not.toContain(DEFAULTS.shortcut);
+	});
 });

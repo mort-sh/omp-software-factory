@@ -3,10 +3,11 @@
  * hooks, tools and the /factory command.
  */
 import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
-import { BdAdapter, type BdAdapterOptions, type ExecLike, extractJsonDocs, type Snapshot } from "./bd.ts";
+import { BdAdapter, type BdAdapterOptions, type ExecLike, extractJsonDocs, isRecord, type Snapshot } from "./bd.ts";
 import { type Level, type LoadedConfig, loadConfig, type Scope, writeLevel } from "./config.ts";
 import { bdInvocations } from "./gate.ts";
-import { statusText, widgetLines } from "./ui.ts";
+import type { WidgetMount } from "./render.tsx";
+import { type Glyphs, statusText, type WidgetView, widgetLines } from "./ui.ts";
 
 export const NAMESPACE = "io.github.mort-sh.omp-software-factory";
 export const STATE_ENTRY = `${NAMESPACE}.state`;
@@ -92,10 +93,6 @@ function parseBdArgs(argv: readonly string[]): ParsedBd | undefined {
 	const sub = positional[0];
 	if (!sub) return undefined;
 	return { sub, ids: positional.slice(1).filter(p => p.length > 0), flags };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** Ids of top-level beads in one JSON document whose status is in_progress. Nested objects are ignored. */
@@ -224,7 +221,11 @@ export interface FactoryOptions {
 	appendEntry?: (customType: string, data: unknown) => void;
 	bd?: BdAdapterOptions;
 	now?: () => number;
+	/** The TUI widget; without it the interactive TUI shows no widget (RPC still gets plain lines). */
+	widget?: WidgetMount;
 }
+
+const WIDGET_OPTIONS = { placement: "belowEditor" } as const;
 
 export class Factory {
 	config: LoadedConfig;
@@ -247,7 +248,9 @@ export class Factory {
 	realCwd: string | undefined;
 	#adopt: { baseline: Set<string>; at: number } | undefined;
 	#lastStatus: string | undefined;
+	/** Plain lines of the widget on screen; `undefined` while none is shown. */
 	#lastWidget: string | undefined;
+	readonly #widget: WidgetMount | undefined;
 	ctx: ExtensionContext | undefined;
 
 	readonly #appendEntry: ((customType: string, data: unknown) => void) | undefined;
@@ -259,6 +262,7 @@ export class Factory {
 		this.bd = new BdAdapter(options.exec, options.cwd, options.bd);
 		this.#appendEntry = options.appendEntry;
 		this.#now = options.now ?? Date.now;
+		this.#widget = options.widget;
 	}
 
 	get level(): Level {
@@ -378,22 +382,54 @@ export class Factory {
 		this.updateUi();
 	}
 
+	/** The host dropped every widget (new session, resume, fork): show status and widget again on the next update. */
+	forgetUi(): void {
+		this.#lastStatus = undefined;
+		this.#lastWidget = undefined;
+	}
+
+	widgetView(): WidgetView {
+		const snap = this.bd.snapshot;
+		const known = new Map(snap.inProgress.map(b => [b.id, b]));
+		return {
+			level: this.level,
+			claimed: this.claimedIds.map(id => ({ id, bead: known.get(id) })),
+			ready: snap.ready,
+			blockedCount: snap.blockedCount,
+			stale: snap.stale,
+		};
+	}
+
+	/**
+	 * Push status text and widget to the host. The TUI widget is installed once and then fed new
+	 * views (it repaints itself); other UIs (RPC) take plain lines. Only changes reach the host.
+	 */
 	updateUi(): void {
 		const ctx = this.ctx;
 		if (!ctx || this.isSubagent) return;
 		try {
 			if (!ctx.hasUI || !this.detected) return;
-			const cfg = this.config.effective;
-			const status = statusText(this.level, this.bd.health, this.claimedIds, this.bd.snapshot.ready.length);
+			// omp-lint-ignore TP006 -- pi-tui 19 themes carry glyphs in `symbols`.
+			const symbols = ctx.ui.theme.symbols;
+			const glyphs: Glyphs = key => symbols.symbol(key);
+			const status = statusText(this.level, this.bd.health, this.claimedIds, this.bd.snapshot.ready.length, glyphs);
 			if (status !== this.#lastStatus) {
 				this.#lastStatus = status;
 				ctx.ui.setStatus(STATUS_KEY, status);
 			}
-			const widget = cfg.widget && this.active ? widgetLines(this.bd.snapshot.ready, this.claimedIds) : undefined;
-			const widgetKey = widget?.join("\n") ?? "";
-			if (widgetKey !== this.#lastWidget) {
-				this.#lastWidget = widgetKey;
-				ctx.ui.setWidget(STATUS_KEY, widget, { placement: "belowEditor" });
+			const view = this.config.effective.widget && this.active ? this.widgetView() : undefined;
+			const lines = view ? widgetLines(view, glyphs) : undefined;
+			const key = lines?.join("\n");
+			if (key === this.#lastWidget) return;
+			const shown = this.#lastWidget !== undefined;
+			this.#lastWidget = key;
+			if (!view || !lines) {
+				ctx.ui.setWidget(STATUS_KEY, undefined);
+			} else if (ctx.mode !== "tui") {
+				ctx.ui.setWidget(STATUS_KEY, lines, WIDGET_OPTIONS);
+			} else if (this.#widget) {
+				this.#widget.update(view);
+				if (!shown) ctx.ui.setWidget(STATUS_KEY, this.#widget.factory, WIDGET_OPTIONS);
 			}
 		} catch {
 			// UI is decorative; never let it break a handler.
