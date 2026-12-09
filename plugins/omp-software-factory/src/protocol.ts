@@ -1,0 +1,80 @@
+/** Prompt text builders. Pure; kept short and stable so they cache well. */
+import type { Bead, Snapshot } from "./bd.ts";
+import type { Level } from "./config.ts";
+
+export const NUDGE_TEXT =
+	"No bead claimed. Claim one with `bd update <id> --claim` (or `bd ready --claim`) or create one with `bd create`, then continue.";
+
+export const NOT_INITIALIZED_TEXT =
+	"[software-factory] This project has no Beads database (.beads/), so work tracking is inactive. The user can run `/factory init` to set it up.";
+
+export function staticProtocol(level: Level, isSubagent: boolean): string {
+	const lines = [
+		`[software-factory: ${level}] This project tracks all work as Beads (\`bd\`). Follow this protocol:`,
+		"- Pull work from `bd ready`. Claim a bead with `bd update <id> --claim` BEFORE editing files.",
+		"- One bead per unit of work. File anything you discover as a new bead linked to the current one (`bd create \"...\" --deps discovered-from:<id>`). Never keep markdown TODO lists.",
+		"- Close with a reason when done: `bd close <id> --reason \"...\"`. If you must stop early, record handoff notes: `bd update <id> --append-notes \"...\"`.",
+		"- When delegating with `task`, give each subagent exactly one bead id and tell it to claim it, do the work, and close it.",
+		"- Use `--json` on bd commands. Run `bd prime` if you need the full workflow reference.",
+	];
+	if (isSubagent) {
+		lines.push("- You are a subagent: drive beads through `bash` + `bd`. Work only the bead you were given.");
+	} else {
+		lines.push(
+			"- Shortcuts: tools `factory_status`, `factory_claim`, `factory_close`, `factory_discover`, `factory_plan` wrap the same bd operations.",
+		);
+	}
+	if (level === "strict") {
+		lines.push("- STRICT: file edits are blocked until this session holds a claimed bead.");
+	}
+	return lines.join("\n");
+}
+
+function beadLine(bead: Bead): string {
+	return `  ${bead.id} [P${bead.priority}] ${bead.title}`.trimEnd();
+}
+
+/** Bead state as the agent should see it. `claimed` are the ids this session holds. */
+export function stateBlock(snapshot: Snapshot, claimed: readonly string[], readyLimit: number): string {
+	const byId = new Map(snapshot.inProgress.map(b => [b.id, b] as const));
+	const lines = ["[software-factory] Bead state:"];
+	if (claimed.length === 0) {
+		lines.push("Claimed by this session: none");
+	} else {
+		lines.push("Claimed by this session:");
+		for (const id of claimed) lines.push(beadLine(byId.get(id) ?? { id, title: "", status: "in_progress", priority: 2, type: "task" }));
+	}
+	const ready = snapshot.ready.filter(b => !claimed.includes(b.id));
+	if (ready.length === 0) {
+		lines.push("Ready: none");
+	} else {
+		const shown = ready.slice(0, Math.max(0, readyLimit));
+		lines.push(`Ready (${ready.length}${shown.length < ready.length ? `, top ${shown.length}` : ""}):`);
+		for (const bead of shown) lines.push(beadLine(bead));
+	}
+	lines.push(`Blocked: ${snapshot.blockedCount}`);
+	return lines.join("\n");
+}
+
+/** Small stable hash (FNV-1a) so identical state is not re-injected. */
+export function hashText(text: string): string {
+	let h = 0x811c9dc5;
+	for (let i = 0; i < text.length; i++) {
+		h ^= text.charCodeAt(i);
+		h = Math.imul(h, 0x01000193);
+	}
+	return (h >>> 0).toString(16);
+}
+
+export function blockReason(ready: readonly Bead[]): string {
+	const top = ready.slice(0, 3);
+	const next =
+		top.length > 0
+			? `Ready beads: ${top.map(b => `${b.id} (${b.title})`).join("; ")}. Claim one with \`bd update ${top[0]?.id} --claim\` (or the factory_claim tool), then retry this edit.`
+			: "No beads are ready. Create one with `bd create \"<title>\" -t task`, claim it with `bd update <id> --claim`, then retry this edit.";
+	return `[software-factory: strict] Edit blocked: this session holds no claimed bead. ${next}`;
+}
+
+export function stopText(ids: readonly string[]): string {
+	return `You still hold ${ids.join(", ")}. Close each with a reason (\`bd close <id> --reason "..."\`), or update it with handoff notes and release it (\`bd update <id> --append-notes "..." --status open --assignee ""\`). File any follow-up work as new beads.`;
+}
