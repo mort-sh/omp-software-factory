@@ -1,0 +1,21 @@
+{
+	"name": "omp-software-factory",
+	"version": "0.1.0",
+	"description": "Oh My Pi extension that makes Beads (bd) the backbone of every session: claim before you edit, close when done.",
+	"type": "module",
+	"license": "MIT",
+	"keywords": ["omp", "oh-my-pi", "extension", "beads", "bd", "workflow"],
+	"files": ["src", "README.md", "CHANGELOG.md"],
+	"omp": {
+		"extensions": ["./src/index.ts"]
+	},
+	"scripts": {
+		"test": "bun test",
+		"typecheck": "tsc --noEmit"
+	},
+	"devDependencies": {
+		"@oh-my-pi/pi-coding-agent": "19.4.9",
+		"@types/bun": "^1.4.5",
+		"typescript": "^7.0.2"
+	}
+}
