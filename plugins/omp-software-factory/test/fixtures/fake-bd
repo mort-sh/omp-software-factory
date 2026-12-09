@@ -1,0 +1,32 @@
+#!/bin/sh
+# Stub bd for unit tests. Behavior comes from FAKE_BD_MODE; data from FAKE_BD_DIR/*.json.
+mode="${FAKE_BD_MODE:-ok}"
+dir="${FAKE_BD_DIR:-.}"
+[ -n "$FAKE_BD_LOG" ] && echo "$*" >> "$FAKE_BD_LOG"
+emit() { if [ -f "$dir/$1" ]; then cat "$dir/$1"; else echo "$2"; fi; }
+if [ "$1" = "version" ]; then
+	[ "$mode" = "hang-all" ] && exec sleep 30
+	echo '{"version":"9.9.9","schema_version":1}'; exit 0
+fi
+case "$mode" in
+	hang|hang-all) exec sleep 30 ;;
+	garbage) echo 'warning: something'; echo '<<<not json>>>'; exit 0 ;;
+	fail) echo 'Error: database is locked' >&2; exit 1 ;;
+esac
+case "$1" in
+	ready)
+		case "$*" in *--claim*) emit claim.json '[]' ;; *) echo 'warning: beads.role not configured' >&2; emit ready.json '[]' ;; esac ;;
+	list) emit in_progress.json '[]' ;;
+	blocked) emit blocked.json '[]' ;;
+	update)
+		if [ -f "$dir/claim_error" ]; then
+			echo '{"error":"1 of 1 issues failed to update","failed":[{"id":"'"$2"'","error":"updating issue: issue already claimed by other"}],"schema_version":1}' >&2; exit 1
+		fi
+		echo '[{"id":"'"$2"'","title":"Claimed","status":"in_progress","priority":1,"issue_type":"task","assignee":"me"}]' ;;
+	close) echo '[{"id":"'"$2"'","title":"Done","status":"closed","priority":1,"issue_type":"task"}]' ;;
+	create) n=$(cat "$dir/.n" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$dir/.n"
+		echo '{"id":"fk-new'"$n"'","title":"'"$2"'","status":"open","priority":2,"issue_type":"task","schema_version":1}' ;;
+	dep) echo '{"status":"added","schema_version":1}' ;;
+	init) mkdir -p "$PWD/.beads"; exit 0 ;;
+	*) echo "Error: unknown command \"$1\" for \"bd\"" >&2; exit 1 ;;
+esac

@@ -1,0 +1,126 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { BdAdapter, findBeadsDir, parseJson, toBeads } from "../src/bd.ts";
+import { bead, FAKE_BD, spawnExec, tempDir, writeJson } from "./helpers.ts";
+
+let dir: string;
+beforeEach(() => {
+	dir = tempDir("osf-bd-");
+	fs.mkdirSync(path.join(dir, ".beads"));
+});
+afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+const adapter = (mode = "ok", timeoutMs = 3000, bin = FAKE_BD) =>
+	new BdAdapter(spawnExec({ FAKE_BD_MODE: mode, FAKE_BD_DIR: dir }), dir, { bin, timeoutMs, env: {} });
+
+describe("parsing", () => {
+	test("parseJson tolerates leading warnings", () => {
+		expect(parseJson('warning: x\n[{"id":"a-1"}]')).toEqual({ ok: true, data: [{ id: "a-1" }] });
+		expect(parseJson("").ok).toBe(false);
+		expect(parseJson("<<<nope>>>").ok).toBe(false);
+	});
+	test("toBeads maps recorded bd 1.3.4 shapes and ignores unknown fields", () => {
+		const recorded = [
+			{ id: "bdtest-3x9", title: "Task two", status: "open", priority: 0, issue_type: "task", owner: "x", dependency_count: 0, lease_expires_at: "z" },
+			{ title: "no id" },
+			"junk",
+		];
+		expect(toBeads(recorded)).toEqual([{ id: "bdtest-3x9", title: "Task two", status: "open", priority: 0, type: "task" }]);
+		expect(toBeads({ id: "a-1" })).toEqual([{ id: "a-1", title: "", status: "open", priority: 2, type: "task" }]);
+		expect(toBeads({ issues: [{ id: "a-2", assignee: "me" }] })[0]?.assignee).toBe("me");
+		expect(toBeads(null)).toEqual([]);
+	});
+});
+
+describe("findBeadsDir", () => {
+	test("walks up from nested dirs; BEADS_DIR wins", () => {
+		const nested = path.join(dir, "a", "b");
+		fs.mkdirSync(nested, { recursive: true });
+		expect(findBeadsDir(nested, {})).toBe(path.join(dir, ".beads"));
+		expect(findBeadsDir(nested, { BEADS_DIR: dir })).toBe(dir);
+		expect(findBeadsDir(nested, { BEADS_DIR: path.join(dir, "missing") })).toBeUndefined();
+	});
+});
+
+describe("detect", () => {
+	test("ready with snapshot", async () => {
+		writeJson(dir, "ready.json", [bead("fk-1"), bead("fk-2")]);
+		writeJson(dir, "in_progress.json", [bead("fk-3", { status: "in_progress" })]);
+		writeJson(dir, "blocked.json", [bead("fk-4")]);
+		const bd = adapter();
+		expect(await bd.detect()).toBe("ready");
+		expect(bd.version).toBe("9.9.9");
+		expect(bd.snapshot.ready.map(b => b.id)).toEqual(["fk-1", "fk-2"]);
+		expect(bd.snapshot.inProgress.map(b => b.id)).toEqual(["fk-3"]);
+		expect(bd.snapshot.blockedCount).toBe(1);
+		expect(bd.snapshot.stale).toBe(false);
+	});
+	test("no-binary when the executable is missing", async () => {
+		expect(await adapter("ok", 3000, path.join(dir, "nope-bd")).detect()).toBe("no-binary");
+	});
+	test("no-database without .beads", async () => {
+		fs.rmSync(path.join(dir, ".beads"), { recursive: true });
+		// tempdir parents never contain .beads
+		expect(await adapter().detect()).toBe("no-database");
+	});
+	test("error on garbage output, failures and hangs; never throws", async () => {
+		for (const mode of ["garbage", "fail"]) {
+			const bd = adapter(mode);
+			expect(await bd.detect()).toBe("error");
+			expect(bd.snapshot.stale).toBe(true);
+		}
+		const hung = adapter("hang", 200);
+		const started = Date.now();
+		expect(await hung.detect()).toBe("error");
+		expect(Date.now() - started).toBeLessThan(3000);
+		expect(await adapter("hang-all", 200).detect()).toBe("error");
+	});
+});
+
+describe("refresh", () => {
+	test("failure after ready marks stale and flips health; recovery restores it", async () => {
+		writeJson(dir, "ready.json", [bead("fk-1")]);
+		let mode = "ok";
+		const exec = spawnExec({ FAKE_BD_DIR: dir });
+		const bd = new BdAdapter((c, a, o) => spawnExec({ FAKE_BD_DIR: dir, FAKE_BD_MODE: mode })(c, a, o), dir, { bin: FAKE_BD, env: {} });
+		void exec;
+		expect(await bd.detect()).toBe("ready");
+		mode = "garbage";
+		const stale = await bd.refresh();
+		expect(stale.stale).toBe(true);
+		expect(stale.ready.map(b => b.id)).toEqual(["fk-1"]);
+		expect(bd.health).toBe("error");
+		mode = "ok";
+		expect((await bd.refresh()).stale).toBe(false);
+		expect(bd.health).toBe("ready");
+	});
+	test("concurrent refreshes share one run", async () => {
+		const log = path.join(dir, "log");
+		const bd = new BdAdapter(spawnExec({ FAKE_BD_DIR: dir, FAKE_BD_LOG: log }), dir, { bin: FAKE_BD, env: {} });
+		await Promise.all([bd.refresh(), bd.refresh(), bd.refresh()]);
+		expect(fs.readFileSync(log, "utf8").trim().split("\n")).toHaveLength(3);
+	});
+});
+
+describe("mutations", () => {
+	test("claim by id, claim top, claim failure", async () => {
+		const bd = adapter();
+		expect(await bd.claim("fk-7")).toMatchObject({ ok: true, data: { id: "fk-7", status: "in_progress" } });
+		expect(await bd.claim()).toEqual({ ok: false, reason: "no ready beads to claim" });
+		writeJson(dir, "claim.json", [bead("fk-9", { status: "in_progress" })]);
+		expect(await bd.claim()).toMatchObject({ ok: true, data: { id: "fk-9" } });
+		fs.writeFileSync(path.join(dir, "claim_error"), "");
+		expect(await bd.claim("fk-7")).toEqual({ ok: false, reason: "updating issue: issue already claimed by other" });
+	});
+	test("close, create with deps, unknown command", async () => {
+		const log = path.join(dir, "log");
+		const bd = new BdAdapter(spawnExec({ FAKE_BD_DIR: dir, FAKE_BD_LOG: log }), dir, { bin: FAKE_BD, env: {} });
+		expect(await bd.close("fk-1", "all done")).toMatchObject({ ok: true, data: { id: "fk-1", status: "closed" } });
+		expect(await bd.create({ title: "New", type: "bug", priority: 0, deps: ["discovered-from:fk-1"] })).toMatchObject({ ok: true });
+		const lines = fs.readFileSync(log, "utf8").trim().split("\n");
+		expect(lines[0]).toBe("close fk-1 --reason all done --json");
+		expect(lines[1]).toBe("create New -t bug -p 0 --deps discovered-from:fk-1 --json");
+		expect((await bd.run(["bogus"])).ok).toBe(false);
+	});
+});

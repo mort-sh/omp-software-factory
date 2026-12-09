@@ -1,0 +1,296 @@
+/**
+ * bd adapter: every call goes through an injected exec, uses `--json`, has a
+ * short timeout, and never throws. The gate only ever reads `snapshot`.
+ */
+import * as fs from "node:fs";
+import * as path from "node:path";
+
+export type BdHealth = "ready" | "no-binary" | "no-database" | "error";
+
+export interface Bead {
+	id: string;
+	title: string;
+	status: string;
+	priority: number;
+	type: string;
+	assignee?: string;
+}
+
+export interface Snapshot {
+	ready: Bead[];
+	inProgress: Bead[];
+	blockedCount: number;
+	/** When the refresh that produced this snapshot started (ms). */
+	startedAt: number;
+	fetchedAt: number;
+	stale: boolean;
+}
+
+export interface ExecLikeResult {
+	stdout: string;
+	stderr: string;
+	code: number;
+	killed?: boolean;
+}
+export type ExecLike = (
+	command: string,
+	args: string[],
+	options?: { cwd?: string; timeout?: number },
+) => Promise<ExecLikeResult>;
+
+export type BdResult<T = unknown> = { ok: true; data: T } | { ok: false; reason: string };
+
+export const EMPTY_SNAPSHOT: Snapshot = {
+	ready: [],
+	inProgress: [],
+	blockedCount: 0,
+	startedAt: 0,
+	fetchedAt: 0,
+	stale: true,
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Parse bd JSON from stdout, tolerating leading warnings or trailing noise. */
+export function parseJson(text: string): BdResult {
+	const trimmed = text.trim();
+	if (trimmed.length === 0) return { ok: false, reason: "empty output" };
+	try {
+		return { ok: true, data: JSON.parse(trimmed) };
+	} catch {
+		// Fall through: look for the first line that opens a JSON document.
+	}
+	const match = /^[[{]/m.exec(trimmed);
+	if (match) {
+		try {
+			return { ok: true, data: JSON.parse(trimmed.slice(match.index)) };
+		} catch {
+			// Not JSON after all.
+		}
+	}
+	return { ok: false, reason: "unparseable bd output" };
+}
+
+export function toBead(raw: unknown): Bead | undefined {
+	if (!isRecord(raw) || typeof raw.id !== "string" || raw.id.length === 0) return undefined;
+	const bead: Bead = {
+		id: raw.id,
+		title: typeof raw.title === "string" ? raw.title : "",
+		status: typeof raw.status === "string" ? raw.status : "open",
+		priority: typeof raw.priority === "number" ? raw.priority : 2,
+		type: typeof raw.issue_type === "string" ? raw.issue_type : "task",
+	};
+	if (typeof raw.assignee === "string" && raw.assignee.length > 0) bead.assignee = raw.assignee;
+	return bead;
+}
+
+/** Accepts a bead array, a single bead object, or `{ issues: [...] }`. Unknown shapes yield []. */
+export function toBeads(data: unknown): Bead[] {
+	const list = Array.isArray(data) ? data : isRecord(data) && Array.isArray(data.issues) ? data.issues : [data];
+	const out: Bead[] = [];
+	for (const item of list) {
+		const bead = toBead(item);
+		if (bead) out.push(bead);
+	}
+	return out;
+}
+
+function errorOf(data: unknown): string | undefined {
+	if (!isRecord(data) || typeof data.error !== "string") return undefined;
+	const failed = Array.isArray(data.failed) ? data.failed.find(isRecord) : undefined;
+	return failed && typeof failed.error === "string" ? failed.error : data.error;
+}
+
+/** Find the `.beads` directory for `cwd`: `BEADS_DIR` wins, else walk up to the filesystem root. */
+export function findBeadsDir(cwd: string, env: Record<string, string | undefined> = process.env): string | undefined {
+	const fromEnv = env.BEADS_DIR;
+	if (fromEnv) return fs.existsSync(fromEnv) ? fromEnv : undefined;
+	let dir = path.resolve(cwd);
+	for (;;) {
+		const candidate = path.join(dir, ".beads");
+		try {
+			if (fs.statSync(candidate).isDirectory()) return candidate;
+		} catch {
+			// keep walking
+		}
+		const parent = path.dirname(dir);
+		if (parent === dir) return undefined;
+		dir = parent;
+	}
+}
+
+export interface BdAdapterOptions {
+	bin?: string;
+	timeoutMs?: number;
+	env?: Record<string, string | undefined>;
+}
+
+export class BdAdapter {
+	health: BdHealth = "error";
+	version: string | undefined;
+	beadsDir: string | undefined;
+	snapshot: Snapshot = EMPTY_SNAPSHOT;
+	lastError: string | undefined;
+
+	readonly #exec: ExecLike;
+	readonly #bin: string;
+	readonly #timeout: number;
+	readonly #env: Record<string, string | undefined>;
+	#cwd: string;
+	#refreshing: Promise<Snapshot> | undefined;
+
+	constructor(exec: ExecLike, cwd: string, options: BdAdapterOptions = {}) {
+		this.#exec = exec;
+		this.#cwd = cwd;
+		this.#bin = options.bin ?? "bd";
+		this.#timeout = options.timeoutMs ?? 5000;
+		this.#env = options.env ?? process.env;
+	}
+
+	get cwd(): string {
+		return this.#cwd;
+	}
+
+	setCwd(cwd: string): void {
+		this.#cwd = cwd;
+	}
+
+	/** Run `bd <args> --json`. Never throws. */
+	async run(args: string[], timeoutMs?: number): Promise<BdResult> {
+		let result: ExecLikeResult;
+		try {
+			result = await this.#exec(this.#bin, [...args, "--json"], { cwd: this.#cwd, timeout: timeoutMs ?? this.#timeout });
+		} catch (error) {
+			return { ok: false, reason: error instanceof Error ? error.message : String(error) };
+		}
+		if (result.killed) return { ok: false, reason: "bd timed out" };
+		const parsed = parseJson(result.stdout);
+		const fromErr = parsed.ok ? undefined : parseJson(result.stderr);
+		const data = parsed.ok ? parsed.data : fromErr?.ok ? fromErr.data : undefined;
+		const reported = errorOf(data);
+		if (reported) return { ok: false, reason: reported };
+		if (result.code !== 0) {
+			const line = result.stderr.trim().split("\n").find(l => /error/i.test(l)) ?? result.stderr.trim().split("\n").pop();
+			return { ok: false, reason: line || `bd exited with code ${result.code}` };
+		}
+		return parsed.ok ? parsed : { ok: false, reason: parsed.reason };
+	}
+
+	/** Probe the binary and the database. Sets and returns `health`. Never throws. */
+	async detect(): Promise<BdHealth> {
+		let probe: ExecLikeResult | undefined;
+		try {
+			probe = await this.#exec(this.#bin, ["version", "--json"], { cwd: this.#cwd, timeout: this.#timeout });
+		} catch {
+			probe = undefined;
+		}
+		if (!probe || (probe.code !== 0 && !probe.killed)) {
+			this.version = undefined;
+			return this.#setHealth("no-binary");
+		}
+		if (probe.killed) {
+			this.lastError = "bd timed out";
+			return this.#setHealth("error");
+		}
+		const parsed = parseJson(probe.stdout);
+		this.version = parsed.ok && isRecord(parsed.data) && typeof parsed.data.version === "string" ? parsed.data.version : undefined;
+		this.beadsDir = findBeadsDir(this.#cwd, this.#env);
+		if (!this.beadsDir) return this.#setHealth("no-database");
+		const snapshot = await this.refresh();
+		return this.#setHealth(snapshot.stale ? "error" : "ready");
+	}
+
+	#setHealth(health: BdHealth): BdHealth {
+		this.health = health;
+		if (health !== "ready") this.snapshot = { ...this.snapshot, stale: true };
+		if (health === "ready") this.lastError = undefined;
+		return health;
+	}
+
+	/** Refresh the cached snapshot. Concurrent calls share one run. A failure marks it stale; never throws. */
+	refresh(): Promise<Snapshot> {
+		this.#refreshing ??= this.#doRefresh().finally(() => {
+			this.#refreshing = undefined;
+		});
+		return this.#refreshing;
+	}
+
+	async #doRefresh(): Promise<Snapshot> {
+		const startedAt = Date.now();
+		// Sequential on purpose: embedded-mode bd is single-writer and dislikes concurrent opens.
+		const ready = await this.run(["ready", "--limit", "50"]);
+		const inProgress = ready.ok ? await this.run(["list", "--status", "in_progress", "--limit", "0"]) : ready;
+		const blocked = inProgress.ok ? await this.run(["blocked"]) : inProgress;
+		if (!ready.ok || !inProgress.ok) {
+			this.lastError = !ready.ok ? ready.reason : !inProgress.ok ? inProgress.reason : undefined;
+			this.snapshot = { ...this.snapshot, stale: true };
+			if (this.health === "ready") this.health = "error";
+			return this.snapshot;
+		}
+		this.snapshot = {
+			ready: toBeads(ready.data),
+			inProgress: toBeads(inProgress.data),
+			blockedCount: blocked.ok ? toBeads(blocked.data).length : this.snapshot.blockedCount,
+			startedAt,
+			fetchedAt: Date.now(),
+			stale: false,
+		};
+		this.lastError = undefined;
+		if (this.health === "error" && this.beadsDir) this.health = "ready";
+		return this.snapshot;
+	}
+
+	/** Claim `id`, or the top ready bead when omitted. */
+	async claim(id?: string): Promise<BdResult<Bead>> {
+		const result = await this.run(id ? ["update", id, "--claim"] : ["ready", "--claim"]);
+		if (!result.ok) return result;
+		const bead = toBeads(result.data)[0];
+		if (!bead) return { ok: false, reason: id ? `bd returned no bead for ${id}` : "no ready beads to claim" };
+		return { ok: true, data: bead };
+	}
+
+	async close(id: string, reason: string): Promise<BdResult<Bead>> {
+		const result = await this.run(["close", id, "--reason", reason]);
+		if (!result.ok) return result;
+		return { ok: true, data: toBeads(result.data)[0] ?? { id, title: "", status: "closed", priority: 2, type: "task" } };
+	}
+
+	async create(input: {
+		title: string;
+		type?: string;
+		priority?: number;
+		description?: string;
+		parent?: string;
+		deps?: string[];
+	}): Promise<BdResult<Bead>> {
+		const args = ["create", input.title];
+		if (input.type) args.push("-t", input.type);
+		if (input.priority !== undefined) args.push("-p", String(input.priority));
+		if (input.description) args.push("-d", input.description);
+		if (input.parent) args.push("--parent", input.parent);
+		if (input.deps && input.deps.length > 0) args.push("--deps", input.deps.join(","));
+		const result = await this.run(args);
+		if (!result.ok) return result;
+		const bead = toBeads(result.data)[0];
+		return bead ? { ok: true, data: bead } : { ok: false, reason: "bd create returned no bead" };
+	}
+
+	/** `child` depends on (is blocked by) `blocker`. */
+	async addDep(child: string, blocker: string): Promise<BdResult> {
+		return this.run(["dep", "add", child, blocker]);
+	}
+
+	async init(options: { stealth?: boolean } = {}): Promise<BdResult<string>> {
+		const args = ["init", "--skip-agents", "--quiet", "--non-interactive"];
+		if (options.stealth) args.push("--stealth");
+		try {
+			const result = await this.#exec(this.#bin, args, { cwd: this.#cwd, timeout: 60_000 });
+			if (result.code !== 0) return { ok: false, reason: result.stderr.trim() || `bd init exited with code ${result.code}` };
+			return { ok: true, data: result.stdout.trim() };
+		} catch (error) {
+			return { ok: false, reason: error instanceof Error ? error.message : String(error) };
+		}
+	}
+}
