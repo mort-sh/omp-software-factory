@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 - 2026-12-10
 
 - The default shortcut that cycles the project level is now `alt+shift+s`. The old default, `alt+shift+f`, never fired in terminals that speak neither the kitty keyboard protocol nor modifyOtherKeys (tmux, for one), where omp reads it as Alt+Right. A `shortcut` set in `software-factory.json` is unaffected.
 - Status line: every state pairs a theme glyph with words. bd problems now read `no bd`, `bd not initialized` or `bd error` instead of one `no bd`, and strict mode without a claim shows `no claim`.
