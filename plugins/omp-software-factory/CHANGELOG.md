@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 - 2026-12-10
 
 - `/factory` alone opens a control panel over the session (interactive TUI) with five tabs: Overview (level and the layer it comes from, bd health, claims, queue, preset, scripts, settings files), Settings, Presets, Scripts and Help. It stays open after each change and confirms it in one row. `/factory status`, `/factory config`, `/factory preset` and `/factory script` open the matching tab; with arguments they work as commands, as they do in every other mode.
 - The panel is keyboard-first and safe: `⏎` edits, applies or runs; `␣` only toggles a true/false or cycles a choice; `l` switches between writing the project and the global file; `u` unsets; removing a glob, script or preset, and an unset that changes the value in effect, ask `y`/`n` first. A letter acts only where the hint row shows it, and text typed into the panel by mistake changes nothing. `Esc` and `Ctrl+C` leave an open field, question or list first, then close. The edit field takes `Ctrl+U`, `Ctrl+W`, `Home`/`End`, arrows and `Delete`.
