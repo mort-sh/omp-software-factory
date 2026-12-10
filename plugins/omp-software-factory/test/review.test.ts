@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { EMPTY_SNAPSHOT, extractJsonDocs } from "../src/bd.ts";
-import { DEFAULTS, loadConfig, projectConfigPath, writeLevel } from "../src/config.ts";
+import { DEFAULTS, loadConfig, projectConfigPath, writeLayer } from "../src/config.ts";
 import { allTargetsAllowed, bashLooksMutating, bdInvocations, decide, matchesAny, mutationTargets, relativeTarget } from "../src/gate.ts";
 import { NUDGE_TEXT } from "../src/protocol.ts";
 import { Factory, reconcileBdCommand } from "../src/state.ts";
@@ -112,13 +112,13 @@ describe("I6: gateBash classification", () => {
 });
 
 describe("I4: unparseable config is never overwritten", () => {
-	test("writeLevel refuses and loadConfig reports the error", () => {
+	test("writeLayer refuses and loadConfig reports the error", () => {
 		const dir = tempDir("osf-cfg-");
 		const file = projectConfigPath(dir);
 		fs.mkdirSync(path.dirname(file), { recursive: true });
 		const original = '{\n  // my notes\n  "strict": { "gateBash": true }\n}\n';
 		fs.writeFileSync(file, original);
-		expect(() => writeLevel(file, "strict")).toThrow(/not valid JSON/);
+		expect(() => writeLayer(file, [[["level"], "strict"]])).toThrow(/not valid JSON/);
 		expect(fs.readFileSync(file, "utf8")).toBe(original);
 		const loaded = loadConfig(path.join(dir, "agent"), dir);
 		expect(loaded.errors).toHaveLength(1);
