@@ -6,7 +6,8 @@
 // tinted box omp paints around a tool card. Fixed sample data, no clock and no random input: two runs give identical
 // files, and test/screenshots.test.ts fails when the committed pictures differ from this script's output.
 // Approach, cell metrics and frame follow omp-sidebar-extension's scripts/screenshots.ts (same author, MIT).
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { jsx, type JSXNode } from "@oh-my-pi/pi-tui";
 import { type Cell as TuiCell, cellRow } from "@oh-my-pi/pi-tui/testing/cells";
@@ -18,8 +19,12 @@ import { currentTheme, setCurrentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
 import type { ResolvedTheme } from "@oh-my-pi/pi-tui/theme/theme";
 import type { AgentToolResult } from "@oh-my-pi/pi-coding-agent";
 import type { Bead } from "../src/bd.ts";
-import { createWidget, statusPanelNode, type ToolCard, themeGlyphs, toolCard } from "../src/render.tsx";
-import { type ReportInput, statusText, type WidgetView } from "../src/ui.ts";
+import { overviewText } from "../src/cli.ts";
+import { panelActions } from "../src/command.ts";
+import type { PanelActions, PanelTab } from "../src/panel.ts";
+import { createWidget, panelNode, type ToolCard, themeGlyphs, toolCard } from "../src/render.tsx";
+import { Factory } from "../src/state.ts";
+import { statusText, type WidgetView } from "../src/ui.ts";
 
 const CELL_WIDTH = 8.4;
 const LINE_HEIGHT = 20;
@@ -200,11 +205,8 @@ function promptBox(g: Grid, y: number, width: number, frame: Frame): void {
  * below, one column of left padding, every row filled with the card's tint (`toolSuccessBg` or `toolErrorBg`).
  */
 function toolBox(card: ToolCard, args: unknown, result: AgentToolResult<unknown>, width: number, theme: ResolvedTheme): string[] {
-	const inner = width - 2;
-	const lines = [
-		...paintRows(card.renderCall(args), inner, theme),
-		...paintRows(card.renderResult(result, { expanded: false, isPartial: false }), inner, theme),
-	];
+	// The cards merge call and result: the result draws the head row with its final glyph.
+	const lines = paintRows(card.renderResult(result, { expanded: false, isPartial: false }, theme, args), width - 2, theme);
 	const tint = result.isError ? "toolErrorBg" : "toolSuccessBg";
 	return ["", ...lines.map(line => ` ${line}`), ""].map(row => theme.bg(tint, padTo(row, width)));
 }
@@ -231,21 +233,43 @@ function hero(theme: ResolvedTheme): Grid {
 /** The widget alone; the scene's symbol preset is the only difference between the pair. */
 const widgetPicture = (theme: ResolvedTheme): Grid => toCells(widgetRows(theme, PAIR_COLUMNS), PAIR_COLUMNS, frameOf(theme));
 
-const REPORT: ReportInput = {
-	level: "strict",
-	source: "project",
-	project: { path: "/home/dev/code/acme/.omp/software-factory.json", level: "strict" },
-	global: { path: "/home/dev/.omp/agent/software-factory.json" },
-	health: "ready",
-	version: "1.3.4",
-	beadsDir: "/home/dev/code/acme/.beads",
-	claimed: [CLAIMED.id],
-	readyCount: READY.length,
-	blockedCount: 1,
-	stale: false,
-};
-
-const statusCard = (theme: ResolvedTheme): Grid => toCells(paintRows(statusPanelNode(REPORT, () => undefined), CARD_COLUMNS, theme), CARD_COLUMNS, frameOf(theme));
+/**
+ * The control panel over a real Factory in a throwaway project (no bd: `exec` answers as bd 1.3.4 would). The
+ * snapshot's machine-specific facts (paths, queue) are pinned so the picture is the same on every machine.
+ */
+function panelPicture(tab: PanelTab | "setup", theme: ResolvedTheme): Grid {
+	const dir = mkdtempSync(join(tmpdir(), "osf-shot-"));
+	try {
+		mkdirSync(join(dir, ".omp"));
+		writeFileSync(
+			join(dir, ".omp", "software-factory.json"),
+			JSON.stringify({ level: "strict", widget: true, stopGate: true, strict: { gateBash: true }, scripts: { test: { command: "bun test", check: true } } }),
+		);
+		const exec = async () => ({ stdout: "[]", stderr: "", code: 0 });
+		const factory = new Factory({ agentDir: join(dir, "agent"), cwd: dir, exec });
+		const real = panelActions(factory);
+		const actions: PanelActions = {
+			...real,
+			data: () => ({
+				...real.data(),
+				health: tab === "setup" ? "no-database" : "ready",
+				version: "1.3.4",
+				beadsDir: tab === "setup" ? undefined : ".beads",
+				claimed: [CLAIMED.id],
+				readyCount: READY.length,
+				blockedCount: 1,
+				stale: false,
+				projectPath: ".omp/software-factory.json",
+				globalPath: "~/.omp/agent/software-factory.json",
+				cwd: "~/code/acme",
+			}),
+		};
+		const node = panelNode(actions, tab === "setup" ? { setup: true, help: overviewText() } : { tab, help: overviewText() }, () => undefined);
+		return toCells(paintRows(node, CARD_COLUMNS, theme), CARD_COLUMNS, frameOf(theme));
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+}
 
 function toolCards(theme: ResolvedTheme): Grid {
 	const frame = frameOf(theme);
@@ -285,7 +309,9 @@ interface Scene {
 
 const SCENES: Scene[] = [
 	{ name: "hero", title: "omp — ~/code/acme", preset: "unicode", build: hero },
-	{ name: "status-card", title: "/factory status", preset: "unicode", build: statusCard },
+	{ name: "panel-overview", title: "/factory", preset: "unicode", build: theme => panelPicture("overview", theme) },
+	{ name: "panel-settings", title: "/factory config", preset: "unicode", build: theme => panelPicture("settings", theme) },
+	{ name: "panel-setup", title: "/factory setup", preset: "unicode", build: theme => panelPicture("setup", theme) },
 	{ name: "tool-cards", title: "factory tool cards", preset: "unicode", build: toolCards },
 	{ name: "widget-unicode", title: "symbol preset: unicode", preset: "unicode", build: widgetPicture },
 	{ name: "widget-ascii", title: "symbol preset: ascii", preset: "ascii", build: widgetPicture },

@@ -15,8 +15,9 @@
 
 An omp extension that pulls work from a Beads dependency graph, requires a claim before files are touched, asks for a
 close or handoff when the agent stops, and carries that state through compaction, `/branch` and resume. It does not
-replace `bd`, keeps no task list of its own, and never bricks a session: if `bd` is missing, the project has no
-`.beads/`, or `bd` errors or hangs, it shows one notice and stops enforcing.
+replace `bd`, keeps no task list of its own, and never bricks a session: until `bd` is installed and the project has a
+`.beads/` database it asks you to run `/factory setup` and enforces nothing; if `bd` errors or hangs, it shows one notice
+and stops enforcing.
 
 | Piece | What it does |
 |---|---|
@@ -25,7 +26,7 @@ replace `bd`, keeps no task list of its own, and never bricks a session: if `bd`
 | **Stop gate** | Asks the agent to close or hand off its beads before it stops. |
 | **Status line** | Shows the level, bd health, this session's claimed beads (or `no claim` in `strict`) and the ready count, each state with a glyph from omp's symbol preset. |
 | **Widget** | Optional (`"widget": true`): a themed block below the editor with this session's claimed beads and the top three ready beads. It survives `/new` and `/resume`. |
-| **`/factory`** | Sets the level for a project or globally, shows a status card and runs `bd init`. |
+| **`/factory`** | One place to manage the extension: level, settings, presets and scripts in one control panel, and guided Beads setup (`/factory setup`). |
 | **`factory_*` tools** | Let the agent claim, close, discover and plan beads, and read the queue. The tools draw their own cards in the transcript. |
 
 > [!NOTE]

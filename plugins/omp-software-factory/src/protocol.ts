@@ -5,10 +5,22 @@ import type { Level } from "./config.ts";
 export const NUDGE_TEXT =
 	"No bead claimed. Claim one with `bd update <id> --claim` (or `bd ready --claim --json`) or create one with `bd create`, then continue.";
 
-export const NOT_INITIALIZED_TEXT =
-	"[software-factory] This project has no Beads database (.beads/), so work tracking is inactive. The user can run `/factory init` to set it up.";
+export const SETUP_REQUIRED_TEXT =
+	"[software-factory] Beads work tracking is not set up in this project, so it is inactive. Ask the user to run `/factory setup` to set it up.";
 
-export function staticProtocol(level: Level, isSubagent: boolean): string {
+export const SETUP_REQUIRED_TOOL_TEXT =
+	"Beads is not set up in this project, so factory tools are unavailable. Ask the user to run `/factory setup`; until then, continue without bead tracking.";
+
+/** Longest check command shown to the agent; the text comes from a user file. */
+const CHECK_TEXT_MAX = 160;
+
+/** A check as the agent sees it: one line, whitespace collapsed, length capped. */
+function checkLine(name: string, command: string): string {
+	const text = command.replace(/\s+/g, " ").trim();
+	return `  ${name}: ${text.length > CHECK_TEXT_MAX ? `${text.slice(0, CHECK_TEXT_MAX - 1)}…` : text}`;
+}
+
+export function staticProtocol(level: Level, isSubagent: boolean, checks: readonly { name: string; command: string }[] = []): string {
 	const lines = [
 		`[software-factory: ${level}] This project tracks all work as Beads (\`bd\`). Follow this protocol:`,
 		"- Pull work from `bd ready`. Claim a bead with `bd update <id> --claim` BEFORE editing files.",
@@ -26,6 +38,10 @@ export function staticProtocol(level: Level, isSubagent: boolean): string {
 	}
 	if (level === "strict") {
 		lines.push("- STRICT: file edits are blocked until this session holds a claimed bead.");
+	}
+	if (checks.length > 0) {
+		lines.push("- Before closing a bead, run these checks from the project directory and fix what fails:");
+		for (const check of checks) lines.push(checkLine(check.name, check.command));
 	}
 	return lines.join("\n");
 }

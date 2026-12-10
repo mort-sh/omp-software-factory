@@ -7,6 +7,11 @@ import * as path from "node:path";
 
 export type BdHealth = "ready" | "no-binary" | "no-database" | "error";
 
+/** No `bd` on PATH or no Beads database here: one user-facing state, fixed by `/factory setup`. */
+export function needsSetup(health: BdHealth): boolean {
+	return health === "no-binary" || health === "no-database";
+}
+
 export interface Bead {
 	id: string;
 	title: string;
@@ -35,7 +40,7 @@ export interface ExecLikeResult {
 export type ExecLike = (
 	command: string,
 	args: string[],
-	options?: { cwd?: string; timeout?: number },
+	options?: { cwd?: string; timeout?: number; signal?: AbortSignal },
 ) => Promise<ExecLikeResult>;
 
 export type BdResult<T = unknown> = { ok: true; data: T } | { ok: false; reason: string };
@@ -168,6 +173,20 @@ export interface BdAdapterOptions {
 	bin?: string;
 	timeoutMs?: number;
 	env?: Record<string, string | undefined>;
+	/** Waits before each retry while bd reports its workspace busy (right after `bd init`, during maintenance). */
+	busyRetryMs?: readonly number[];
+}
+
+/** bd holds a workspace lock (`bd init` still finishing, or maintenance): worth a short wait, not an error dump. */
+const BUSY_RE = /workspace gate busy|maintenance operation is running/i;
+const BUSY_RETRY_MS: readonly number[] = [250, 500, 1000, 2000];
+const REASON_MAX = 120;
+
+/** A bd failure as one short line for people: bd's own messages can span lines and carry lock details. */
+export function shortReason(text: string): string {
+	if (BUSY_RE.test(text)) return "bd is busy (bd init or maintenance still running); try again in a moment";
+	const first = text.trim().split("\n")[0]?.trim() ?? "";
+	return first.length > REASON_MAX ? `${first.slice(0, REASON_MAX - 1)}…` : first;
 }
 
 export class BdAdapter {
@@ -181,6 +200,7 @@ export class BdAdapter {
 	readonly #bin: string;
 	readonly #timeout: number;
 	readonly #env: Record<string, string | undefined>;
+	readonly #busyRetry: readonly number[];
 	#cwd: string;
 	#refreshing: Promise<Snapshot> | undefined;
 	#generation = 0;
@@ -191,6 +211,7 @@ export class BdAdapter {
 		this.#bin = options.bin ?? "bd";
 		this.#timeout = options.timeoutMs ?? 5000;
 		this.#env = options.env ?? process.env;
+		this.#busyRetry = options.busyRetryMs ?? BUSY_RETRY_MS;
 	}
 
 	get cwd(): string {
@@ -206,8 +227,17 @@ export class BdAdapter {
 		this.snapshot = EMPTY_SNAPSHOT;
 	}
 
-	/** Run `bd <args> --json`. Never throws. */
+	/** Run `bd <args> --json`, waiting out a busy workspace for a few seconds at most. Never throws. */
 	async run(args: string[], timeoutMs?: number): Promise<BdResult> {
+		for (let attempt = 0; ; attempt++) {
+			const result = await this.#runOnce(args, timeoutMs);
+			const wait = this.#busyRetry[attempt];
+			if (result.ok || !("busy" in result) || wait === undefined) return result.ok ? result : { ok: false, reason: shortReason(result.reason) };
+			await Bun.sleep(wait);
+		}
+	}
+
+	async #runOnce(args: string[], timeoutMs?: number): Promise<BdResult | { ok: false; reason: string; busy: true }> {
 		let result: ExecLikeResult;
 		try {
 			result = await this.#exec(this.#bin, [...args, "--json"], { cwd: this.#cwd, timeout: timeoutMs ?? this.#timeout });
@@ -219,6 +249,7 @@ export class BdAdapter {
 		const fromErr = parsed.ok ? undefined : parseJson(result.stderr);
 		const data = parsed.ok ? parsed.data : fromErr?.ok ? fromErr.data : undefined;
 		const reported = errorOf(data);
+		if ((reported || result.code !== 0) && BUSY_RE.test(`${result.stdout}\n${result.stderr}`)) return { ok: false, reason: `${result.stderr}\n${result.stdout}`, busy: true };
 		if (reported) return { ok: false, reason: reported };
 		if (result.code !== 0) {
 			const line = result.stderr.trim().split("\n").find(l => /error/i.test(l)) ?? result.stderr.trim().split("\n").pop();
@@ -340,7 +371,7 @@ export class BdAdapter {
 		if (options.stealth) args.push("--stealth");
 		try {
 			const result = await this.#exec(this.#bin, args, { cwd: this.#cwd, timeout: 60_000 });
-			if (result.code !== 0) return { ok: false, reason: result.stderr.trim() || `bd init exited with code ${result.code}` };
+			if (result.code !== 0) return { ok: false, reason: shortReason(result.stderr) || `bd init exited with code ${result.code}` };
 			return { ok: true, data: result.stdout.trim() };
 		} catch (error) {
 			return { ok: false, reason: error instanceof Error ? error.message : String(error) };

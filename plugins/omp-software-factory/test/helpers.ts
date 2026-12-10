@@ -21,6 +21,11 @@ export function spawnExec(env: Record<string, string | undefined> = {}): ExecLik
 					proc.kill("SIGKILL");
 				}, options.timeout)
 			: undefined;
+		// A stop request kills the process, as the host's exec does with its signal.
+		options?.signal?.addEventListener("abort", () => {
+			killed = true;
+			proc.kill("SIGKILL");
+		});
 		const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
 		if (timer) clearTimeout(timer);
 		return { stdout, stderr, code: killed ? -1 : code, killed };

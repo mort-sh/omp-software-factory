@@ -10,20 +10,23 @@
 <text x="194.4" y="66" textLength="8.4" fill="#8f97a5">·</text>
 <text x="211.2" y="66" textLength="50.4" fill="#8f97a5">strict</text>
 <text x="270" y="66" textLength="8.4" fill="#8f97a5">·</text>
-<text x="286.8" y="66" textLength="8.4" fill="#8f97a5">4</text>
-<text x="303.6" y="66" textLength="42" fill="#8f97a5">ready</text>
-<text x="354" y="66" textLength="8.4" fill="#8f97a5">·</text>
-<text x="370.8" y="66" textLength="8.4" fill="#8f97a5">1</text>
-<text x="387.6" y="66" textLength="58.8" fill="#8f97a5">blocked</text>
-<text x="454.8" y="66" textLength="67.2" fill="#30a6d3">────────</text>
+<text x="286.8" y="66" textLength="8.4" fill="#8f97a5">1</text>
+<text x="303.6" y="66" textLength="58.8" fill="#8f97a5">claimed</text>
+<text x="370.8" y="66" textLength="8.4" fill="#8f97a5">·</text>
+<text x="387.6" y="66" textLength="8.4" fill="#8f97a5">4</text>
+<text x="404.4" y="66" textLength="42" fill="#8f97a5">ready</text>
+<text x="454.8" y="66" textLength="8.4" fill="#8f97a5">·</text>
+<text x="471.6" y="66" textLength="8.4" fill="#8f97a5">1</text>
+<text x="488.4" y="66" textLength="16.8" fill="#8f97a5">bl</text>
+<text x="505.2" y="66" textLength="8.4" fill="#e5e5e7">…</text>
 <text x="18" y="86" textLength="8.4" fill="#e1d22a">⟳</text>
-<text x="34.8" y="86" textLength="67.2" fill="#febc38">acme-9k2</text>
-<text x="110.4" y="86" textLength="16.8" fill="#a2a8b4">P1</text>
-<text x="135.6" y="86" textLength="42" fill="#e5e5e7">Retry</text>
-<text x="186" y="86" textLength="50.4" fill="#e5e5e7">failed</text>
-<text x="244.8" y="86" textLength="58.8" fill="#e5e5e7">webhook</text>
-<text x="312" y="86" textLength="84" fill="#e5e5e7">deliveries</text>
-<text x="404.4" y="86" textLength="58.8" fill="#8f97a5">claimed</text>
+<text x="43.2" y="86" textLength="67.2" fill="#febc38" font-weight="700">acme-9k2</text>
+<text x="118.8" y="86" textLength="16.8" fill="#a2a8b4">P1</text>
+<text x="144" y="86" textLength="42" fill="#e5e5e7" font-weight="700">Retry</text>
+<text x="194.4" y="86" textLength="50.4" fill="#e5e5e7" font-weight="700">failed</text>
+<text x="253.2" y="86" textLength="58.8" fill="#e5e5e7" font-weight="700">webhook</text>
+<text x="320.4" y="86" textLength="84" fill="#e5e5e7" font-weight="700">deliveries</text>
+<text x="412.8" y="86" textLength="58.8" fill="#8f97a5">claimed</text>
 <text x="18" y="106" textLength="16.8" fill="#a2a8b4">⏳</text>
 <text x="43.2" y="106" textLength="67.2" fill="#febc38">acme-3fd</text>
 <text x="118.8" y="106" textLength="16.8" fill="#a2a8b4">P0</text>
@@ -46,9 +49,10 @@
 <text x="194.4" y="146" textLength="33.6" fill="#e5e5e7">test</text>
 <text x="236.4" y="146" textLength="16.8" fill="#e5e5e7">in</text>
 <text x="261.6" y="146" textLength="193.2" fill="#e5e5e7">billing/invoice.test.ts</text>
-<text x="18" y="166" textLength="16.8" fill="#8f97a5">+1</text>
-<text x="43.2" y="166" textLength="33.6" fill="#8f97a5">more</text>
-<text x="85.2" y="166" textLength="42" fill="#8f97a5">ready</text>
+<text x="18" y="166" textLength="8.4" fill="#8f97a5">…</text>
+<text x="34.8" y="166" textLength="8.4" fill="#8f97a5">1</text>
+<text x="51.6" y="166" textLength="33.6" fill="#8f97a5">more</text>
+<text x="93.6" y="166" textLength="42" fill="#8f97a5">ready</text>
 </g>
 <rect x="0.5" y="0.5" width="539" height="189" rx="10" fill="none" stroke="#3d424a"/>
 </svg>

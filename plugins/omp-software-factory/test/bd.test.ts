@@ -124,3 +124,29 @@ describe("mutations", () => {
 		expect((await bd.run(["bogus"])).ok).toBe(false);
 	});
 });
+
+describe("a busy workspace right after bd init", () => {
+	const BUSY = [
+		"Error: a maintenance operation is running on this workspace; retry when it completes:",
+		"workspacegate: /p/.beads.gate.lock (shared mode) held by pid 86605 on host (bd init)",
+		"since 2026-12-10T17:44:58Z: workspace gate busy",
+	].join("\n");
+	/** bd that reports its workspace busy for the first `busyFor` calls, then answers. */
+	const busyBd = (busyFor: number) => {
+		let calls = 0;
+		return async (_command: string, args: string[]) => {
+			if (args[0] === "version") return { stdout: '{"version":"1.3.4"}', stderr: "", code: 0 };
+			calls++;
+			return calls <= busyFor ? { stdout: "", stderr: BUSY, code: 1 } : { stdout: "[]", stderr: "", code: 0 };
+		};
+	};
+	test("is waited out (bounded) instead of reported as an error", async () => {
+		const bd = new BdAdapter(busyBd(2), dir, { env: {}, busyRetryMs: [0, 0, 0] });
+		expect(await bd.detect()).toBe("ready");
+	});
+	test("still busy after the retries: one short line, no lock details", async () => {
+		const bd = new BdAdapter(busyBd(100), dir, { env: {}, busyRetryMs: [0, 0] });
+		expect(await bd.detect()).toBe("error");
+		expect(bd.lastError).toBe("bd is busy (bd init or maintenance still running); try again in a moment");
+	});
+});

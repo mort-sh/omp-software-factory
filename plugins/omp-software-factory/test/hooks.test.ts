@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import type { ExecLike } from "../src/bd.ts";
 import { registerCommand } from "../src/command.ts";
+import { globalConfigPath } from "../src/config.ts";
 import { registerHooks } from "../src/hooks.ts";
 import type { WidgetMount } from "../src/render.tsx";
-import { CONTEXT_MESSAGE, Factory, resetRegistryForTests, STATE_ENTRY } from "../src/state.ts";
+import { CONTEXT_MESSAGE, Factory, type FactoryOptions, resetRegistryForTests, STATE_ENTRY } from "../src/state.ts";
 import type { WidgetView } from "../src/ui.ts";
 import { factoryClaim, factoryClose, factoryDiscover, factoryPlan, factoryStatus } from "../src/tools.ts";
 import { bead, FAKE_BD, spawnExec, tempDir, writeJson } from "./helpers.ts";
@@ -35,7 +37,17 @@ beforeEach(() => {
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 function host(
-	options: { level?: string; widget?: boolean; mode?: string; kind?: "main" | "sub"; bin?: string; sessionId?: string; timeoutMs?: number } = {},
+	options: {
+		level?: string;
+		widget?: boolean;
+		mode?: string;
+		kind?: "main" | "sub";
+		bin?: string;
+		sessionId?: string;
+		timeoutMs?: number;
+		exec?: ExecLike;
+		shortcutConflict?: FactoryOptions["shortcutConflict"];
+	} = {},
 ): Host {
 	if (options.level || options.widget !== undefined) {
 		fs.mkdirSync(path.join(dir, ".omp"), { recursive: true });
@@ -52,10 +64,11 @@ function host(
 	const factory = new Factory({
 		agentDir: path.join(dir, "agent"),
 		cwd: dir,
-		exec: (c, a, o) => spawnExec(env)(c, a, o),
+		exec: options.exec ?? ((c, a, o) => spawnExec(env)(c, a, o)),
 		appendEntry: (customType, data) => entries.push({ type: "custom", customType, data }),
-		bd: { bin: options.bin ?? FAKE_BD, env: {}, timeoutMs: options.timeoutMs ?? 3000 },
+		bd: { bin: options.bin ?? (options.exec ? "bd" : FAKE_BD), env: {}, timeoutMs: options.timeoutMs ?? 3000 },
 		widget,
+		...(options.shortcutConflict ? { shortcutConflict: options.shortcutConflict } : {}),
 	});
 	const pi: any = {
 		on: (name: string, handler: Handler) => handlers.set(name, handler),
@@ -120,21 +133,30 @@ describe("session start + injection", () => {
 		h.factory.setLevel("project", "strict");
 		expect((await h.fire("before_agent_start", { reason: "prompt" })).message.content).toContain("[software-factory: strict]");
 	});
-	test("no database: one line, once; no binary: one notice, nothing injected", async () => {
+	test("no bd and no database are one state: status names /factory setup, one notice, one agent note, no enforcement", async () => {
 		fs.rmSync(path.join(dir, ".beads"), { recursive: true });
-		const h = host({ level: "strict" });
-		await h.fire("session_start");
-		expect(h.status.get("software-factory")).toBe("factory: bd not initialized");
-		expect((await h.fire("before_agent_start", { reason: "prompt" })).message.content).toContain("/factory init");
-		expect(await h.fire("before_agent_start", { reason: "prompt" })).toBeUndefined();
-		expect(await edit(h)).toBeUndefined();
-
-		const missing = host({ level: "strict", bin: path.join(dir, "no-such-bd") });
-		await missing.fire("session_start");
-		await missing.fire("session_start");
-		expect(missing.notes.filter(n => n.includes("not found"))).toHaveLength(1);
-		expect(await missing.fire("before_agent_start", { reason: "prompt" })).toBeUndefined();
-		expect(await edit(missing)).toBeUndefined();
+		for (const bin of [undefined, path.join(dir, "no-such-bd")]) {
+			resetRegistryForTests();
+			const h = host({ level: "strict", bin });
+			await h.fire("session_start");
+			await h.fire("session_start");
+			expect(h.status.get("software-factory")).toBe("factory: setup required · run /factory setup");
+			expect(h.notes).toEqual(["factory: Beads is not set up in this project. Run /factory setup to set it up."]);
+			expect((await h.fire("before_agent_start", { reason: "prompt" })).message.content).toContain("`/factory setup`");
+			expect(await h.fire("before_agent_start", { reason: "prompt" })).toBeUndefined();
+			expect(await edit(h)).toBeUndefined();
+			expect(await h.fire("session_stop", {})).toBeUndefined();
+		}
+	});
+	test("no setup notice for subagents or at level off", async () => {
+		fs.rmSync(path.join(dir, ".beads"), { recursive: true });
+		const child = host({ kind: "sub", sessionId: "c1" });
+		await child.fire("session_start");
+		expect(child.notes).toEqual([]);
+		const off = host({ level: "off" });
+		await off.fire("session_start");
+		expect(off.notes).toEqual([]);
+		expect(off.status.get("software-factory")).toBe("factory: off");
 	});
 });
 
@@ -349,13 +371,15 @@ describe("tools", () => {
 		h.factory.applyDelta({ add: ["a-1", "a-2"], remove: [] });
 		expect((await factoryClose(h.factory, { reason: "x" })).content[0]?.text).toContain("pass the id");
 	});
-	test("tools degrade without a database", async () => {
+	test("tools refuse while setup is required and tell the agent to ask for /factory setup", async () => {
 		fs.rmSync(path.join(dir, ".beads"), { recursive: true });
-		const h = host();
-		await h.fire("session_start");
-		for (const out of [await factoryStatus(h.factory), await factoryClaim(h.factory), await factoryDiscover(h.factory, { title: "x" })]) {
-			expect(out.isError).toBe(true);
-			expect(out.content[0]?.text).toContain("/factory init");
+		for (const bin of [undefined, path.join(dir, "no-such-bd")]) {
+			const h = host({ bin });
+			await h.fire("session_start");
+			for (const out of [await factoryStatus(h.factory), await factoryClaim(h.factory), await factoryDiscover(h.factory, { title: "x" })]) {
+				expect(out.isError).toBe(true);
+				expect(out.content[0]?.text).toContain("Ask the user to run `/factory setup`");
+			}
 		}
 	});
 });
@@ -426,7 +450,307 @@ describe("/factory status", () => {
 	test("RPC clients get the report as text", async () => {
 		const { h, overlays } = await run("rpc");
 		expect(overlays).toHaveLength(0);
-		expect(h.notes.at(-1)).toContain("effective level: nudge");
-		expect(h.notes.at(-1)).toContain("ready: 1");
+		expect(h.notes.at(-1)).toContain("factory: level nudge (from default)");
+		expect(h.notes.at(-1)).toContain("none claimed · 1 ready · 0 blocked");
+	});
+});
+
+interface RegisteredFactoryCommand {
+	handler: (args: string, ctx: unknown) => Promise<void>;
+	getArgumentCompletions: (prefix: string) => { label: string }[] | null;
+}
+
+interface Posted {
+	customType: string;
+	content: string;
+	display: boolean;
+	excludeFromContext?: boolean;
+	details: unknown;
+}
+
+/**
+ * `/factory` registered on a host, with dialogs answered from `answers` in order (a function gets the title and
+ * labels). `panels` records each panel opened (the overlay resolves at once, as if closed).
+ */
+function cli(h: Host, answers: unknown[] = []) {
+	let command: RegisteredFactoryCommand | undefined;
+	const posted: Posted[] = [];
+	const pi = {
+		registerCommand: (_name: string, cmd: RegisteredFactoryCommand) => (command = cmd),
+		registerMessageRenderer: () => undefined,
+		sendMessage: (message: Posted) => posted.push(message),
+	};
+	registerCommand(pi as unknown as Parameters<typeof registerCommand>[0], h.factory);
+	const dialogs: { kind: string; title: string; labels?: string[] }[] = [];
+	const panels: unknown[] = [];
+	const next = (kind: string, title: string, labels?: string[]) => {
+		dialogs.push({ kind, title, labels });
+		const answer = answers.shift();
+		return typeof answer === "function" ? answer(title, labels) : answer;
+	};
+	const ui = {
+		...h.ctx.ui,
+		select: async (title: string, options: { label: string }[]) => next("select", title, options.map(o => o.label)),
+		confirm: async (title: string) => (next("confirm", title) as boolean | undefined) ?? false,
+		input: async (title: string) => next("input", title),
+		custom: async (_factory: unknown, options: unknown) => {
+			panels.push(options);
+		},
+	};
+	return {
+		run: (args: string, overrides: Record<string, unknown> = {}): Promise<void> => command!.handler(args, { ...h.ctx, ui, ...overrides }),
+		complete: (prefix: string): string[] => (command!.getArgumentCompletions(prefix) ?? []).map(c => c.label),
+		dialogs,
+		panels,
+		posted,
+	};
+}
+
+/** A scripted bd (and brew) through the injected exec: nothing is installed until `state` says so. */
+function fakeExec(state: { installed: boolean; brew?: boolean }, calls: string[]): ExecLike {
+	return async (command, args, options) => {
+		calls.push([command, ...args].join(" "));
+		if (command === "bd" && state.installed) {
+			if (args[0] === "version") return { stdout: '{"version":"1.3.4"}', stderr: "", code: 0 };
+			if (args[0] === "init") fs.mkdirSync(path.join(options?.cwd ?? dir, ".beads"), { recursive: true });
+			return { stdout: args[0] === "init" ? "" : "[]", stderr: "", code: 0 };
+		}
+		if (command === "brew" && state.brew) {
+			if (args[0] === "install") state.installed = true;
+			return { stdout: "", stderr: "", code: 0 };
+		}
+		throw new Error(`spawn ${command} ENOENT`);
+	};
+}
+
+const CANCELLED = "factory: setup cancelled; nothing was created. Run /factory setup to start again.";
+
+describe("/factory setup", () => {
+	beforeEach(() => fs.rmSync(path.join(dir, ".beads"), { recursive: true }));
+
+	test("in the TUI it opens the setup panel; closing it early says setup was cancelled", async () => {
+		const h = host({ exec: fakeExec({ installed: true }, []) });
+		await h.fire("session_start");
+		const c = cli(h);
+		await c.run("");
+		expect(c.panels).toEqual([{ overlay: true }]);
+		expect(h.notes.at(-1)).toBe(CANCELLED);
+		expect(fs.existsSync(path.join(dir, ".beads"))).toBe(false);
+	});
+	test("dialogs (RPC): no bd -> check again -> bd init -> preset; the status line updates at once", async () => {
+		const state = { installed: false };
+		const calls: string[] = [];
+		const h = host({ exec: fakeExec(state, calls), mode: "rpc" });
+		await h.fire("session_start");
+		expect(h.status.get("software-factory")).toBe("factory: setup required · run /factory setup");
+		const c = cli(h, [
+			() => {
+				state.installed = true; // installed in another terminal meanwhile
+				return "Check again";
+			},
+			"Initialize Beads here",
+			"preset strict",
+		]);
+		await c.run("");
+		expect(c.dialogs.map(d => d.kind)).toEqual(["select", "select", "select"]);
+		expect(c.dialogs[0]?.labels).toEqual(["Check again", "Cancel"]);
+		expect(c.dialogs[1]?.labels).toEqual(["Initialize Beads here", "Initialize in stealth mode", "Cancel"]);
+		expect(calls).toContain("bd init --skip-agents --quiet --non-interactive");
+		expect(h.factory.bd.health).toBe("ready");
+		expect(h.status.get("software-factory")).toBe("factory: strict · no claim · 0 ready");
+		expect(h.factory.config.project).toMatchObject({ level: "strict", widget: true, strict: { gateBash: true } });
+		expect(h.notes.at(-1)).toContain("factory: setup complete · bd v1.3.4");
+		expect(h.notes.at(-1)).toContain("preset strict");
+
+		calls.length = 0;
+		await c.run("setup");
+		expect(h.notes.at(-1)).toContain("already set up");
+		expect(calls.some(call => call.includes("init"))).toBe(false);
+	});
+	test("dialogs: cancelling at the database question creates nothing and says so (not a silent non-stealth init)", async () => {
+		const calls: string[] = [];
+		const h = host({ exec: fakeExec({ installed: true }, calls), mode: "rpc" });
+		await h.fire("session_start");
+		const c = cli(h, [undefined]);
+		await c.run("setup");
+		expect(calls.some(call => call.includes("init"))).toBe(false);
+		expect(fs.existsSync(path.join(dir, ".beads"))).toBe(false);
+		expect(h.notes.at(-1)).toBe(CANCELLED);
+	});
+	test("dialogs: cancelling at the level question finishes setup and says the level was left as is", async () => {
+		const h = host({ exec: fakeExec({ installed: true }, []), mode: "rpc" });
+		await h.fire("session_start");
+		const c = cli(h, ["Initialize in stealth mode", undefined]);
+		await c.run("setup");
+		expect(h.notes.at(-1)).toContain("setup complete");
+		expect(h.notes.at(-1)).toContain("(stealth)");
+		expect(h.notes.at(-1)).toContain("level nudge (from default), left as is");
+		expect(h.factory.config.project.level).toBeUndefined();
+	});
+	test("dialogs: an installer runs only after an explicit Install", async () => {
+		const state = { installed: false, brew: true };
+		const calls: string[] = [];
+		const h = host({ exec: fakeExec(state, calls), mode: "rpc" });
+		await h.fire("session_start");
+		const c = cli(h, [
+			"Install with Homebrew",
+			() => {
+				expect(calls).not.toContain("brew install beads");
+				return "Cancel"; // declined: nothing runs
+			},
+			"Install with Homebrew",
+			"Install",
+			"Initialize Beads here",
+			"keep nudge",
+		]);
+		await c.run("setup");
+		expect(c.dialogs[0]?.labels).toEqual(["Check again", "Install with Homebrew", "Cancel"]);
+		expect(calls.filter(call => call === "brew install beads")).toHaveLength(1);
+		expect(h.factory.bd.health).toBe("ready");
+		expect(h.factory.config.project.level).toBeUndefined();
+	});
+	test("without a UI: --yes initializes; a missing bd only prints how to install it", async () => {
+		const state = { installed: false, brew: true };
+		const calls: string[] = [];
+		const h = host({ exec: fakeExec(state, calls), mode: "rpc" });
+		await h.fire("session_start");
+		const c = cli(h);
+		await c.run("setup --yes", { hasUI: false });
+		expect(h.notes.at(-1)).toContain("brew install beads");
+		expect(calls).not.toContain("brew install beads");
+		state.installed = true;
+		await c.run("setup", { hasUI: false });
+		expect(h.notes.at(-1)).toContain("/factory setup --yes");
+		await c.run("setup --yes --stealth", { hasUI: false });
+		expect(calls).toContain("bd init --skip-agents --quiet --non-interactive --stealth");
+		expect(h.notes.at(-1)).toContain("(stealth)");
+		expect(c.dialogs).toEqual([]);
+	});
+});
+
+describe("/factory management", () => {
+	test("config writes confirm scope and effective value; a project value masks a global write", async () => {
+		const h = host();
+		await h.fire("session_start");
+		const c = cli(h);
+		await c.run("config strict.gateBash true");
+		expect(h.notes.at(-1)).toBe("factory: set strict.gateBash to true (project)");
+		await c.run("config strict.gateBash false --global");
+		expect(h.notes.at(-1)).toBe("factory: set strict.gateBash to false (global) · in effect: true (from project)");
+		await c.run("config unset strict.gateBash");
+		expect(h.notes.at(-1)).toContain("in effect: false (from global)");
+		expect(JSON.parse(fs.readFileSync(globalConfigPath(path.join(dir, "agent")), "utf8"))).toEqual({ strict: { gateBash: false } });
+		await c.run("config shortcut ctrl+alt+k");
+		expect(h.notes.at(-1)).toContain("restart omp to apply");
+		await c.run("config inject.readyLimit abc");
+		expect(h.notes.at(-1)).toBe('factory: inject.readyLimit: expected a whole number 0-50, got "abc"\nsee /factory help config');
+	});
+	test("every notice speaks in one voice: errors and confirmations alike start with factory:", async () => {
+		const h = host();
+		await h.fire("session_start");
+		const c = cli(h);
+		const commands = ["config readylimit 5", "preset strct", "run nope", "preset delete default", "strict", "config add strict.allowPaths x", "bogus"];
+		// Confirmations are one line that fits a 120-column terminal; long change lists are summarised.
+		const confirmations = ["preset strict", "preset relaxed --global", "config strict.gateBash false --global", "config remove strict.allowPaths .beads/**", "preset save My-Team", "config unset level", "preset delete my-team"];
+		for (const args of [...commands, ...confirmations]) {
+			await c.run(args);
+			expect(h.notes.at(-1)).toStartWith("factory: ");
+			expect(h.notes.at(-1)?.split("\n").length).toBeLessThanOrEqual(2);
+			if (confirmations.includes(args)) {
+				expect(h.notes.at(-1)).not.toContain("\n");
+				expect(h.notes.at(-1)?.length).toBeLessThanOrEqual(105);
+			}
+		}
+	});
+	test("a shortcut must be a chord; one something else holds is saved with a warning that says what holds it", async () => {
+		const h = host({ shortcutConflict: chord => (chord === "ctrl+c" ? { kind: "keybinding", keybindings: ["app.interrupt"] } : undefined) });
+		await h.fire("session_start");
+		const c = cli(h);
+		await c.run("config shortcut nonsense");
+		expect(h.notes.at(-1)).toStartWith('factory: shortcut: expected a chord like alt+shift+s');
+		expect(h.factory.config.project.shortcut).toBeUndefined();
+		await c.run("config shortcut Ctrl+Alt+K");
+		expect(h.notes.at(-1)).toBe("factory: set shortcut to ctrl+alt+k (project) · restart omp to apply");
+		await c.run("config shortcut ctrl+c");
+		expect(h.notes.at(-1)).toBe("factory: set shortcut to ctrl+c (project) · restart omp to apply · ctrl+c is bound to app.interrupt; pick another");
+	});
+	test("allowPaths edits start from the inherited list; removing .beads/** warns what it implies", async () => {
+		const h = host();
+		await h.fire("session_start");
+		const c = cli(h);
+		await c.run("config add strict.allowPaths Specs/**");
+		expect(h.factory.config.project.strict?.allowPaths).toEqual([".beads/**", "AGENTS.md", "docs/**", "Specs/**"]);
+		expect(h.notes.at(-1)).toBe("factory: added Specs/** to strict.allowPaths (project)");
+		await c.run("config remove strict.allowPaths doc/**");
+		expect(h.notes.at(-1)).toContain('Did you mean "docs/**"?');
+		await c.run("config remove strict.allowPaths .beads/**");
+		expect(h.notes.at(-1)).toBe("factory: removed .beads/** from strict.allowPaths (project) · strict now gates .beads/ until a claim");
+		expect(h.factory.config.effective.strict.allowPaths).toEqual(["AGENTS.md", "docs/**", "Specs/**"]);
+	});
+	test("presets: apply reports exactly what changed and keeps the rest; save names the global file", async () => {
+		const h = host({ mode: "rpc" });
+		await h.fire("session_start");
+		const c = cli(h);
+		await c.run("config strict.allowPaths src/gen/**");
+		await c.run("preset strict");
+		expect(h.notes.at(-1)).toBe("factory: applied preset strict (project): level strict · strict.gateBash true · widget true");
+		expect(h.factory.config.effective).toMatchObject({ level: "strict", widget: true, stopGate: true, strict: { gateBash: true, allowPaths: ["src/gen/**"] } });
+		await c.run("preset strict");
+		expect(h.notes.at(-1)).toContain("nothing changed");
+		await c.run("preset save My-Team");
+		expect(h.notes.at(-1)).toContain('saved preset my-team (typed "My-Team") in the global file, for every project');
+		expect(h.factory.config.presets["my-team"]).toEqual({ level: "strict", strict: { gateBash: true }, stopGate: true, widget: true });
+		await c.run("preset");
+		expect(h.notes.at(-1)).toMatch(/^\* +strict/m);
+		expect(h.notes.at(-1)).toMatch(/^ +default/m);
+		await c.run("preset delete my-team");
+		expect(h.factory.config.presets).toEqual({});
+		await c.run("preset delete default");
+		expect(h.notes.at(-1)).toContain("built-in preset and cannot be deleted");
+	});
+	test("a global preset change the project overrides says which value stays", async () => {
+		const h = host({ level: "off" });
+		await h.fire("session_start");
+		const c = cli(h);
+		await c.run("preset strict --global");
+		expect(h.notes.at(-1)).toContain("level stays off (project wins)");
+	});
+	test("scripts: add keeps case and flags; in the TUI the run is a transcript card kept out of the model's context", async () => {
+		const h = host();
+		await h.fire("session_start");
+		await h.fire("before_agent_start", { reason: "prompt" });
+		const c = cli(h);
+		await c.run("script add --check greet echo Hello --World");
+		expect(h.factory.config.project.scripts?.greet).toEqual({ command: "echo Hello --World", check: true });
+		expect(c.complete("run ")).toEqual(["greet"]);
+		await c.run("run greet");
+		const card = c.posted.at(-1);
+		expect(card).toMatchObject({ customType: "io.github.mort-sh.omp-software-factory.output", display: true, excludeFromContext: true });
+		expect(card?.content).toMatch(/^factory: script greet passed · exit 0 · [\d.]+s\n\$ echo Hello --World\nHello --World$/);
+		expect((await h.fire("before_agent_start", { reason: "prompt" })).message.content).toContain("  greet: echo Hello --World");
+		await c.run("script add boom exit 3");
+		await c.run("run boom", { mode: "rpc" });
+		expect(h.notes.at(-1)).toContain("factory: script boom failed · exit 3");
+		await c.run("script remove greet --global");
+		expect(h.notes.at(-1)).toContain("it is defined in project");
+		await c.run("script remove greet");
+		expect(h.factory.config.effective.scripts.greet).toBeUndefined();
+	});
+	test("in the TUI, bare /factory, status, config, preset and script open the panel; help is a transcript card", async () => {
+		const h = host();
+		await h.fire("session_start");
+		const c = cli(h);
+		for (const args of ["", "status", "config", "preset", "script"]) await c.run(args);
+		expect(c.panels).toHaveLength(5);
+		expect(c.dialogs).toEqual([]);
+		await c.run("help");
+		expect(c.posted.at(-1)).toMatchObject({ display: true, excludeFromContext: true, details: { kind: "text", title: "help" } });
+	});
+	test("without a UI, bare /factory prints the status and the short help", async () => {
+		const h = host({ mode: "rpc" });
+		await h.fire("session_start");
+		await cli(h).run("", { hasUI: false });
+		expect(h.notes.at(-1)).toContain("factory: level nudge (from default)");
+		expect(h.notes.at(-1)).toContain("Details: /factory help");
 	});
 });

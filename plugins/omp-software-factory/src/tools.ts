@@ -1,7 +1,7 @@
 /** LLM-callable tools. Thin wrappers over the bd adapter that keep session state in sync. */
 import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
 import type { Bead } from "./bd.ts";
-import { stateBlock } from "./protocol.ts";
+import { SETUP_REQUIRED_TOOL_TEXT, stateBlock } from "./protocol.ts";
 import { toolCard } from "./render.tsx";
 import type { Factory } from "./state.ts";
 import { TOOL_LABELS } from "./ui.ts";
@@ -26,16 +26,9 @@ function describe(bead: Bead): string {
 
 /** Shared precondition: explain why bd is unavailable instead of throwing. */
 function unavailable(factory: Factory): ToolOutput | undefined {
-	switch (factory.bd.health) {
-		case "ready":
-			return undefined;
-		case "no-binary":
-			return fail("Beads (`bd`) is not installed, so factory tools are unavailable. Continue without bead tracking.");
-		case "no-database":
-			return fail("This project has no Beads database. Ask the user to run `/factory init`. Continue without bead tracking.");
-		default:
-			return fail(`bd is not responding (${factory.bd.lastError ?? "unknown error"}). Continue without bead tracking.`);
-	}
+	if (factory.bd.health === "ready") return undefined;
+	if (factory.setupRequired) return fail(SETUP_REQUIRED_TOOL_TEXT, { setupRequired: true });
+	return fail(`bd is not responding (${factory.bd.lastError ?? "unknown error"}). Continue without bead tracking.`);
 }
 
 export interface PlanChild {

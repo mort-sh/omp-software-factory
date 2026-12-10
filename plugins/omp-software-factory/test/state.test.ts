@@ -1,15 +1,19 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { EMPTY_SNAPSHOT } from "../src/bd.ts";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { EMPTY_SNAPSHOT, type ExecLike } from "../src/bd.ts";
 import {
 	CONTEXT_MESSAGE,
 	Factory,
-	injectedProtocolLevel,
+	injectedProtocol,
 	projectHasMainClaim,
 	rebuildClaims,
 	reconcileBdCommand,
 	resetRegistryForTests,
+	SCRIPT_TIMEOUT_MS,
 	STATE_ENTRY,
 } from "../src/state.ts";
+import { scriptRunText } from "../src/ui.ts";
 import { tempDir } from "./helpers.ts";
 
 beforeEach(resetRegistryForTests);
@@ -55,11 +59,11 @@ describe("rebuild from branch entries", () => {
 		expect(rebuildClaims([])).toEqual([]);
 		expect(rebuildClaims([state("nope")])).toEqual([]);
 	});
-	test("protocol level is read from the last context message and reset by compaction", () => {
+	test("the protocol key is read from the last context message and reset by compaction", () => {
 		const msg = (protocol: string) => ({ type: "custom_message", customType: CONTEXT_MESSAGE, details: { protocol } });
-		expect(injectedProtocolLevel([msg("nudge"), msg("strict")])).toBe("strict");
-		expect(injectedProtocolLevel([msg("nudge"), { type: "compaction" }])).toBeUndefined();
-		expect(injectedProtocolLevel([])).toBeUndefined();
+		expect(injectedProtocol([msg("a1"), msg("b2")])).toBe("b2");
+		expect(injectedProtocol([msg("a1"), { type: "compaction" }])).toBeUndefined();
+		expect(injectedProtocol([])).toBeUndefined();
 	});
 });
 
@@ -128,5 +132,44 @@ describe("Factory claims", () => {
 		expect(f.level).toBe("off");
 		f.setLevel("project", undefined);
 		expect(f.level).toBe("strict");
+	});
+});
+
+describe("scripts", () => {
+	const withScript = (exec: ExecLike) => {
+		const dir = tempDir("osf-run-");
+		const clock = { t: 0 };
+		fs.mkdirSync(path.join(dir, ".omp"));
+		fs.writeFileSync(path.join(dir, ".omp", "software-factory.json"), JSON.stringify({ scripts: { test: { command: "bun test --bail", check: true } } }));
+		return new Factory({ agentDir: path.join(dir, "agent"), cwd: dir, exec, now: () => (clock.t += 1500) });
+	};
+	test("a run goes through sh -c from the project directory with a timeout", async () => {
+		const calls: unknown[] = [];
+		const f = withScript(async (command, args, options) => {
+			calls.push({ command, args, options });
+			return { stdout: "12 pass\n", stderr: "", code: 0 };
+		});
+		const run = await f.runScript("test");
+		expect(calls).toEqual([{ command: "sh", args: ["-c", "bun test --bail"], options: { cwd: f.cwd, timeout: SCRIPT_TIMEOUT_MS } }]);
+		expect(scriptRunText(run)).toEqual({ ok: true, text: "factory: script test passed · exit 0 · 1.5s\n$ bun test --bail\n12 pass" });
+		expect(f.checks).toEqual([{ name: "test", command: "bun test --bail" }]);
+	});
+	test("failure, timeout and a throwing exec are reported, never thrown", async () => {
+		const failed = await withScript(async () => ({ stdout: "", stderr: "1 fail", code: 1 })).runScript("test");
+		expect(scriptRunText(failed)).toMatchObject({ ok: false, text: expect.stringContaining("failed · exit 1") });
+		expect(scriptRunText(failed).text).toEndWith("1 fail");
+		const hung = await withScript(async () => ({ stdout: "", stderr: "", code: -1, killed: true })).runScript("test");
+		expect(scriptRunText(hung)).toMatchObject({ ok: false, text: expect.stringContaining("timed out · stopped after 10m") });
+		const broken = await withScript(async () => {
+			throw new Error("spawn sh ENOENT");
+		}).runScript("test");
+		expect(scriptRunText(broken)).toMatchObject({ ok: false, text: expect.stringContaining("could not start · spawn sh ENOENT") });
+	});
+	test("long output shows its end", async () => {
+		const output = Array.from({ length: 50 }, (_, i) => `line ${i}`).join("\n");
+		const run = await withScript(async () => ({ stdout: output, stderr: "", code: 0 })).runScript("test");
+		const lines = scriptRunText(run).text.split("\n");
+		expect(lines[2]).toBe("… 20 earlier lines");
+		expect(lines.at(-1)).toBe("line 49");
 	});
 });

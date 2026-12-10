@@ -2,16 +2,17 @@
 import * as fs from "node:fs";
 import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
 import { decide, isBdCommand } from "./gate.ts";
-import { hashText, NOT_INITIALIZED_TEXT, stateBlock, staticProtocol, stopText } from "./protocol.ts";
+import { hashText, SETUP_REQUIRED_TEXT, stateBlock, staticProtocol, stopText } from "./protocol.ts";
 import {
 	CONTEXT_MESSAGE,
 	dropMainSession,
 	type Factory,
-	injectedProtocolLevel,
+	injectedProtocol,
 	once,
 	rebuildClaims,
 	reconcileBdCommand,
 } from "./state.ts";
+import { SETUP_NOTICE } from "./ui.ts";
 
 const REFRESH_INTERVAL_MS = 60_000;
 const MAX_STOP_NAGS = 2;
@@ -57,9 +58,9 @@ export function registerHooks(pi: ExtensionAPI, factory: Factory): void {
 		if (!rebuild) return;
 		const branch = branchOf(ctx);
 		factory.setClaims(rebuildClaims(branch), false, 0);
-		factory.protocolLevel = injectedProtocolLevel(branch);
+		factory.protocolKey = injectedProtocol(branch);
 		factory.lastInjectedHash = undefined;
-		factory.noDatabaseNoted = false;
+		factory.setupNoted = false;
 	};
 
 	/** `fresh`: a new or switched session. The host dropped every widget, so the UI is pushed again. */
@@ -74,7 +75,7 @@ export function registerHooks(pi: ExtensionAPI, factory: Factory): void {
 				factory.realCwd = undefined;
 			}
 			for (const error of factory.config.errors) {
-				if (!factory.isSubagent && once(`config:${error}`)) ctx.ui.notify(`software-factory: ${error}`, "warning");
+				if (!factory.isSubagent && once(`config:${error}`)) ctx.ui.notify(`factory: ${error}`, "warning");
 			}
 			const keyBefore = factory.projectKey;
 			if (fresh || factory.bd.health !== "ready") await factory.bd.detect();
@@ -86,11 +87,11 @@ export function registerHooks(pi: ExtensionAPI, factory: Factory): void {
 			factory.pruneClaims(factory.bd.snapshot);
 			factory.updateUi();
 
-			if (factory.bd.health === "no-binary" && factory.level !== "off" && !factory.isSubagent && once("no-binary")) {
-				ctx.ui.notify("software-factory: `bd` not found on PATH. Install Beads (brew install beads) to enable it.", "warning");
+			if (factory.setupRequired && factory.level !== "off" && !factory.isSubagent && once(`setup:${factory.cwd}`)) {
+				ctx.ui.notify(SETUP_NOTICE, "warning");
 			}
 			if (factory.bd.health === "error" && factory.level !== "off" && !factory.isSubagent && once(`error:${factory.cwd}`)) {
-				ctx.ui.notify(`software-factory: bd is not responding (${factory.bd.lastError ?? "unknown error"}); enforcement is paused.`, "warning");
+				ctx.ui.notify(`factory: bd is not responding (${factory.bd.lastError ?? "unknown error"}); enforcement is paused.`, "warning");
 			}
 			if (!factory.intervalStarted) {
 				factory.intervalStarted = true;
@@ -111,7 +112,7 @@ export function registerHooks(pi: ExtensionAPI, factory: Factory): void {
 				const conflict = pi.getShortcutConflict(shortcut as Parameters<ExtensionAPI["getShortcutConflict"]>[0]);
 				if (conflict && conflict.kind !== "extension" && once(`shortcut:${shortcut}`)) {
 					ctx.ui.notify(
-						`software-factory: shortcut ${shortcut} is ${conflict.kind === "reserved" ? "reserved" : "already bound"}; set "shortcut" in software-factory.json to change it.`,
+						`factory: shortcut ${shortcut} is ${conflict.kind === "reserved" ? "reserved" : "already bound"}; change it with /factory config shortcut <chord> (or "" to turn it off), then restart omp.`,
 						"warning",
 					);
 				}
@@ -141,28 +142,29 @@ export function registerHooks(pi: ExtensionAPI, factory: Factory): void {
 			factory.nudgedThisTurn = false;
 			if (factory.level === "off") return;
 
-			if (factory.bd.health === "no-database") {
-				if (factory.noDatabaseNoted || factory.isSubagent) return;
-				factory.noDatabaseNoted = true;
-				return { message: { customType: CONTEXT_MESSAGE, content: NOT_INITIALIZED_TEXT, display: false } };
+			if (factory.setupRequired) {
+				if (factory.setupNoted || factory.isSubagent) return;
+				factory.setupNoted = true;
+				return { message: { customType: CONTEXT_MESSAGE, content: SETUP_REQUIRED_TEXT, display: false } };
 			}
 			if (factory.bd.health !== "ready") return;
 
 			const parts: string[] = [];
-			const needProtocol = factory.protocolLevel !== factory.level;
-			if (needProtocol) parts.push(staticProtocol(factory.level, factory.isSubagent));
+			const protocol = staticProtocol(factory.level, factory.isSubagent, factory.checks);
+			const protocolKey = hashText(protocol);
+			if (protocolKey !== factory.protocolKey) parts.push(protocol);
 			const block = stateBlock(factory.bd.snapshot, factory.claimedIds, factory.config.effective.inject.readyLimit);
 			const hash = hashText(block);
 			if (hash !== factory.lastInjectedHash) parts.push(block);
 			if (parts.length === 0) return;
 			factory.lastInjectedHash = hash;
-			factory.protocolLevel = factory.level;
+			factory.protocolKey = protocolKey;
 			return {
 				message: {
 					customType: CONTEXT_MESSAGE,
 					content: parts.join("\n\n"),
 					display: false,
-					details: { protocol: factory.level },
+					details: { protocol: protocolKey },
 				},
 			};
 		} catch (error) {
@@ -205,7 +207,7 @@ export function registerHooks(pi: ExtensionAPI, factory: Factory): void {
 			if (typeof command !== "string" || !isBdCommand(command)) return;
 			factory.ctx ??= ctx;
 			factory.applyDelta(reconcileBdCommand(command, textOf(event.content), event.isError));
-			if (factory.bd.health === "no-database") {
+			if (factory.setupRequired) {
 				void factory.bd.detect().then(() => factory.updateUi(), () => undefined);
 			} else {
 				void factory.refresh();
@@ -243,7 +245,7 @@ export function registerHooks(pi: ExtensionAPI, factory: Factory): void {
 
 	pi.on("session_compact", () => {
 		factory.lastInjectedHash = undefined;
-		factory.protocolLevel = undefined;
+		factory.protocolKey = undefined;
 	});
 
 	pi.on("before_subagent_spawn", () => {

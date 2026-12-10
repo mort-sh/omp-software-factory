@@ -3,15 +3,17 @@
  * hooks, tools and the /factory command.
  */
 import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
-import { BdAdapter, type BdAdapterOptions, type ExecLike, extractJsonDocs, isRecord, type Snapshot } from "./bd.ts";
-import { type Level, type LoadedConfig, loadConfig, type Scope, writeLevel } from "./config.ts";
+import { BdAdapter, type BdAdapterOptions, type ExecLike, extractJsonDocs, isRecord, needsSetup, type Snapshot } from "./bd.ts";
+import { type LayerChange, type Level, type LoadedConfig, layerPath, loadConfig, type Scope, type Script, writeLayer } from "./config.ts";
 import { bdInvocations } from "./gate.ts";
 import type { WidgetMount } from "./render.tsx";
-import { type Glyphs, statusText, type WidgetView, widgetLines } from "./ui.ts";
+import { type Glyphs, type ScriptRun, type ShortcutConflictInfo, statusText, type WidgetView, widgetLines } from "./ui.ts";
 
 export const NAMESPACE = "io.github.mort-sh.omp-software-factory";
 export const STATE_ENTRY = `${NAMESPACE}.state`;
 export const CONTEXT_MESSAGE = `${NAMESPACE}.context`;
+/** `/factory` results posted to the TUI transcript: displayed, never part of the model's context. */
+export const OUTPUT_MESSAGE = `${NAMESPACE}.output`;
 export const STATUS_KEY = "software-factory";
 
 // ---------------------------------------------------------------------------
@@ -197,8 +199,8 @@ export function rebuildClaims(entries: readonly unknown[]): string[] {
 	return [];
 }
 
-/** Level the protocol message was last injected at on this branch, if any. */
-export function injectedProtocolLevel(entries: readonly unknown[]): string | undefined {
+/** Key of the protocol text last injected on this branch, if any. */
+export function injectedProtocol(entries: readonly unknown[]): string | undefined {
 	for (let i = entries.length - 1; i >= 0; i--) {
 		const entry = entries[i] as { type?: unknown; customType?: unknown; details?: unknown } | null | undefined;
 		if (!entry) continue;
@@ -223,26 +225,35 @@ export interface FactoryOptions {
 	now?: () => number;
 	/** The TUI widget; without it the interactive TUI shows no widget (RPC still gets plain lines). */
 	widget?: WidgetMount;
+	/** What holds a chord in this omp (`pi.getShortcutConflict`); absent where the host cannot say. */
+	shortcutConflict?: (chord: string) => ShortcutConflictInfo | undefined;
 }
 
 const WIDGET_OPTIONS = { placement: "belowEditor" } as const;
+
+/** How long `/factory run` lets a script run before stopping it. */
+export const SCRIPT_TIMEOUT_MS = 10 * 60_000;
 
 export class Factory {
 	config: LoadedConfig;
 	readonly bd: BdAdapter;
 	readonly agentDir: string;
+	/** The host's exec (`pi.exec`): bd, scripts and installers all run through it. */
+	readonly exec: ExecLike;
 
 	/** id -> time the claim was recorded (ms). */
 	readonly claimed = new Map<string, number>();
 	lastInjectedHash: string | undefined;
-	protocolLevel: string | undefined;
+	/** Key (hash) of the protocol text injected on this branch; a change in level or checks re-injects it. */
+	protocolKey: string | undefined;
 	nudgedThisTurn = false;
 	stopNags = 0;
-	noDatabaseNoted = false;
+	/** The agent was told this session that setup is required. */
+	setupNoted = false;
 	isSubagent = false;
 	sessionId = "";
 	intervalStarted = false;
-	/** False until the first bd detection finishes, so the status line never flashes "no bd". */
+	/** False until the first bd detection finishes, so the status line never flashes a wrong state. */
 	detected = false;
 	/** Project directory with symlinks resolved; set at session start, read by the gate. */
 	realCwd: string | undefined;
@@ -258,12 +269,16 @@ export class Factory {
 
 	constructor(options: FactoryOptions) {
 		this.agentDir = options.agentDir;
+		this.exec = options.exec;
 		this.config = loadConfig(options.agentDir, options.cwd);
 		this.bd = new BdAdapter(options.exec, options.cwd, options.bd);
 		this.#appendEntry = options.appendEntry;
 		this.#now = options.now ?? Date.now;
 		this.#widget = options.widget;
+		this.shortcutConflict = options.shortcutConflict;
 	}
+
+	readonly shortcutConflict: ((chord: string) => ShortcutConflictInfo | undefined) | undefined;
 
 	get level(): Level {
 		return this.config.effective.level;
@@ -286,16 +301,57 @@ export class Factory {
 		return this.level !== "off" && this.bd.health === "ready";
 	}
 
+	/** No `bd` binary or no database: everything waits for `/factory setup`. */
+	get setupRequired(): boolean {
+		return needsSetup(this.bd.health);
+	}
+
+	/** Scripts marked as checks, in name order. */
+	get checks(): { name: string; command: string }[] {
+		return Object.entries(this.config.effective.scripts)
+			.filter(([, script]) => script.check)
+			.sort(([a], [b]) => a.localeCompare(b))
+			.map(([name, script]) => ({ name, command: script.command }));
+	}
+
 	reloadConfig(cwd?: string): void {
 		if (cwd && cwd !== this.bd.cwd) this.bd.setCwd(cwd);
 		this.config = loadConfig(this.agentDir, this.cwd);
 	}
 
-	/** Persist a level to one scope and apply it immediately. `undefined` removes the key (inherit). */
-	setLevel(scope: Scope, level: Level | undefined): void {
-		writeLevel(scope === "global" ? this.config.globalPath : this.config.projectPath, level);
+	/** Write `changes` to one layer and apply them immediately. Throws when the layer file cannot be parsed. */
+	writeSettings(scope: Scope, changes: readonly LayerChange[]): void {
+		writeLayer(layerPath(this.config, scope), changes);
 		this.reloadConfig();
 		this.updateUi();
+	}
+
+	/** Persist a level to one scope. `undefined` removes the key (inherit). */
+	setLevel(scope: Scope, level: Level | undefined): void {
+		this.writeSettings(scope, [[["level"], level]]);
+	}
+
+	/** Probe bd again (a mid-session install or `bd init` is picked up), reconcile and repaint. Never throws. */
+	async redetect(): Promise<void> {
+		await this.bd.detect();
+		this.detected = true;
+		this.reconcileSnapshot(this.bd.snapshot);
+		this.updateUi();
+	}
+
+	/** Run a configured script with `sh -c` from the project directory; `signal` stops it. Never throws. */
+	async runScript(name: string, signal?: AbortSignal): Promise<ScriptRun> {
+		const script = this.config.effective.scripts[name] as Script;
+		const base = { name, command: script.command, timeoutMs: SCRIPT_TIMEOUT_MS };
+		const started = this.#now();
+		try {
+			const result = await this.exec("sh", ["-c", script.command], { cwd: this.cwd, timeout: SCRIPT_TIMEOUT_MS, ...(signal ? { signal } : {}) });
+			const output = [result.stdout, result.stderr].filter(s => s.trim()).join("\n");
+			const stopped = signal?.aborted === true;
+			return { ...base, code: result.code, killed: result.killed === true || stopped, ...(stopped ? { stopped } : {}), output, ms: this.#now() - started };
+		} catch (error) {
+			return { ...base, code: -1, killed: false, output: "", ms: this.#now() - started, error: error instanceof Error ? error.message : String(error) };
+		}
 	}
 
 	/** Own claim, or (for subagents) a claim held by a main session on the same project. */
@@ -370,7 +426,7 @@ export class Factory {
 	/** Refresh the bd snapshot, reconcile claims, repaint the UI. Never throws. */
 	async refresh(): Promise<void> {
 		try {
-			if (this.bd.health === "no-binary" || this.bd.health === "no-database") {
+			if (this.setupRequired) {
 				this.updateUi();
 				return;
 			}
@@ -390,6 +446,7 @@ export class Factory {
 
 	widgetView(): WidgetView {
 		const snap = this.bd.snapshot;
+		if (this.setupRequired) return { level: this.level, claimed: [], ready: [], blockedCount: 0, stale: false, setupRequired: true };
 		const known = new Map(snap.inProgress.map(b => [b.id, b]));
 		return {
 			level: this.level,
@@ -417,7 +474,8 @@ export class Factory {
 				this.#lastStatus = status;
 				ctx.ui.setStatus(STATUS_KEY, status);
 			}
-			const view = this.config.effective.widget && this.active ? this.widgetView() : undefined;
+			const shows = this.config.effective.widget && this.level !== "off" && (this.active || this.setupRequired);
+			const view = shows ? this.widgetView() : undefined;
 			const lines = view ? widgetLines(view, glyphs) : undefined;
 			const key = lines?.join("\n");
 			if (key === this.#lastWidget) return;
