@@ -69,6 +69,20 @@ bun run screenshots # regenerate docs/images/*.svg; rerun after changing src/ui.
                     # (test/screenshots.test.ts fails on stale pictures)
 ```
 
+## Releasing
+
+Write the `## <version> - <date>` entry in `plugins/omp-software-factory/CHANGELOG.md` and commit it, then:
+
+```bash
+scripts/release.sh 0.5.0            # tests, bumps package.json + .omp-plugin/marketplace.json, tags, pushes, GitHub release, then mort-market
+scripts/publish-mort-market.sh      # mort-market only: pin the newest v* tag (or pass a tag) and push
+```
+
+Every release must reach [mort-market](https://github.com/mort-sh/mort-market), which pins this repo as the submodule
+`plugins/omp-software-factory` at a commit. `publish-mort-market.sh` moves that submodule to the tag, sets the same sha and
+version in its catalog and README, regenerates its README pictures, runs its `check-pins.sh`, and pushes. It uses
+`../mort-market` (or `$MORT_MARKET_DIR`), cloning it when missing; the mort-market clone must be clean and on `main`.
+
 ## Architecture Overview
 
 An Oh My Pi plugin marketplace with one extension, `plugins/omp-software-factory`, that makes Beads (`bd`) the backbone
