@@ -337,6 +337,18 @@ export class Factory {
 		this.detected = true;
 		this.reconcileSnapshot(this.bd.snapshot);
 		this.updateUi();
+		this.announceRepair();
+	}
+
+	/** Tell the user, once, that detection repaired the database on its own. Never throws. */
+	announceRepair(): void {
+		const repaired = this.bd.takeRepair();
+		if (!repaired || this.isSubagent) return;
+		try {
+			this.ctx?.ui.notify(`factory: ${repaired}`, "info");
+		} catch {
+			// a closed UI must not break detection
+		}
 	}
 
 	/** Run a configured script with `sh -c` from the project directory; `signal` stops it. Never throws. */

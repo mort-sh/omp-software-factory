@@ -12,6 +12,16 @@ case "$mode" in
 	hang|hang-all) exec sleep 30 ;;
 	garbage) echo 'warning: something'; echo '<<<not json>>>'; exit 0 ;;
 	fail) echo 'Error: database is locked' >&2; exit 1 ;;
+	# A checked-in .beads/ without its database (fresh clone) until `bd bootstrap` creates $dir/.db.
+	nodb) if [ ! -f "$dir/.db" ]; then
+		if [ "$1" = "bootstrap" ]; then
+			[ -f "$dir/bootstrap_error" ] && { echo 'Error: cloning from remote: authentication required' >&2; exit 1; }
+			: > "$dir/.db"
+			echo '{"action":"init","reason":"No existing database, remote, or backup — will create fresh database","schema_version":1}'
+			echo 'Created fresh database'; exit 0
+		fi
+		echo 'Error: no beads database found' >&2; echo "Hint: run 'bd where' to inspect the resolved workspace" >&2; exit 1
+	fi ;;
 esac
 case "$1" in
 	ready)

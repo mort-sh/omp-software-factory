@@ -261,6 +261,17 @@ describe("failure drills", () => {
 		expect(h.notes.filter(n => n.includes("not responding"))).toHaveLength(1);
 		expect(await edit(h)).toBeUndefined();
 	});
+	test("a fresh clone's missing database is bootstrapped at session start instead of pausing enforcement", async () => {
+		const h = host({ level: "strict" });
+		h.env.FAKE_BD_MODE = "nodb";
+		await h.fire("session_start");
+		expect(h.factory.bd.health).toBe("ready");
+		expect(h.notes.some(n => n.includes("not responding"))).toBe(false);
+		expect(h.notes.filter(n => n.startsWith("factory: the Beads database was missing, so factory ran bd bootstrap"))).toHaveLength(1);
+		expect((await edit(h)).block).toBe(true);
+		await h.fire("session_switch");
+		expect(h.notes.filter(n => n.includes("bd bootstrap"))).toHaveLength(1);
+	});
 	test("tool_call survives hostile events and a broken ctx", async () => {
 		const h = host({ level: "strict" });
 		await h.fire("session_start");

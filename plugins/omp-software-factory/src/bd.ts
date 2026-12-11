@@ -73,8 +73,10 @@ export function parseJson(text: string): BdResult {
 		try {
 			return { ok: true, data: JSON.parse(trimmed.slice(match.index)) };
 		} catch {
-			// Not JSON after all.
+			// Trailing text after the document (`bd bootstrap` prints progress lines after its plan).
 		}
+		const [first] = extractJsonDocs(trimmed.slice(match.index));
+		if (first !== undefined) return { ok: true, data: first };
 	}
 	return { ok: false, reason: "unparseable bd output" };
 }
@@ -156,7 +158,7 @@ export function findBeadsDir(cwd: string, env: Record<string, string | undefined
 	const fromEnv = env.BEADS_DIR;
 	if (fromEnv) return fs.existsSync(fromEnv) ? fromEnv : undefined;
 	let dir = path.resolve(cwd);
-	for (;;) {
+	for (; ;) {
 		const candidate = path.join(dir, ".beads");
 		try {
 			if (fs.statSync(candidate).isDirectory()) return candidate;
@@ -180,6 +182,9 @@ export interface BdAdapterOptions {
 /** bd holds a workspace lock (`bd init` still finishing, or maintenance): worth a short wait, not an error dump. */
 const BUSY_RE = /workspace gate busy|maintenance operation is running/i;
 const BUSY_RETRY_MS: readonly number[] = [250, 500, 1000, 2000];
+/** `.beads/` is checked in but its database is not (a fresh clone, a new machine): `bd bootstrap` restores it. */
+const NO_DATABASE_RE = /no beads database found/i;
+const BOOTSTRAP_TIMEOUT_MS = 60_000;
 const REASON_MAX = 120;
 
 /** A bd failure as one short line for people: bd's own messages can span lines and carry lock details. */
@@ -195,6 +200,8 @@ export class BdAdapter {
 	beadsDir: string | undefined;
 	snapshot: Snapshot = EMPTY_SNAPSHOT;
 	lastError: string | undefined;
+	/** What the last automatic `bd bootstrap` did, until `takeRepair()` reports it. */
+	repaired: string | undefined;
 
 	readonly #exec: ExecLike;
 	readonly #bin: string;
@@ -204,6 +211,8 @@ export class BdAdapter {
 	#cwd: string;
 	#refreshing: Promise<Snapshot> | undefined;
 	#generation = 0;
+	/** `.beads` directories already bootstrapped (or tried): at most one automatic attempt each. */
+	readonly #bootstrapped = new Set<string>();
 
 	constructor(exec: ExecLike, cwd: string, options: BdAdapterOptions = {}) {
 		this.#exec = exec;
@@ -225,6 +234,7 @@ export class BdAdapter {
 		this.#generation++;
 		this.#refreshing = undefined;
 		this.snapshot = EMPTY_SNAPSHOT;
+		this.repaired = undefined;
 	}
 
 	/** Run `bd <args> --json`, waiting out a busy workspace for a few seconds at most. Never throws. */
@@ -278,8 +288,35 @@ export class BdAdapter {
 		this.version = parsed.ok && isRecord(parsed.data) && typeof parsed.data.version === "string" ? parsed.data.version : undefined;
 		this.beadsDir = findBeadsDir(this.#cwd, this.#env);
 		if (!this.beadsDir) return this.#setHealth("no-database");
-		const snapshot = await this.refresh();
+		let snapshot = await this.refresh();
+		if (snapshot.stale && (await this.#repair())) snapshot = await this.refresh();
 		return this.#setHealth(snapshot.stale ? "error" : "ready");
+	}
+
+	/** The last automatic repair, once: the caller tells the user. */
+	takeRepair(): string | undefined {
+		const repaired = this.repaired;
+		this.repaired = undefined;
+		return repaired;
+	}
+
+	/**
+	 * A checked-in `.beads/` without a database: run the non-destructive `bd bootstrap`
+	 * (clone from the Dolt remote, restore a backup, import issues.jsonl, or create a fresh one).
+	 * Once per `.beads` directory; true when it succeeded.
+	 */
+	async #repair(): Promise<boolean> {
+		const dir = this.beadsDir;
+		if (!dir || !NO_DATABASE_RE.test(this.lastError ?? "") || this.#bootstrapped.has(dir)) return false;
+		this.#bootstrapped.add(dir);
+		const result = await this.run(["bootstrap", "--yes"], BOOTSTRAP_TIMEOUT_MS);
+		if (!result.ok) {
+			this.lastError = `bd bootstrap failed: ${result.reason}`;
+			return false;
+		}
+		const reason = isRecord(result.data) && typeof result.data.reason === "string" ? shortReason(result.data.reason) : undefined;
+		this.repaired = `the Beads database was missing, so factory ran bd bootstrap${reason ? ` (${reason})` : ""}.`;
+		return true;
 	}
 
 	#setHealth(health: BdHealth): BdHealth {

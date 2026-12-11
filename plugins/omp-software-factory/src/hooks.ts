@@ -86,6 +86,7 @@ export function registerHooks(pi: ExtensionAPI, factory: Factory): void {
 			factory.republishClaims();
 			factory.pruneClaims(factory.bd.snapshot);
 			factory.updateUi();
+			factory.announceRepair();
 
 			if (factory.setupRequired && factory.level !== "off" && !factory.isSubagent && once(`setup:${factory.cwd}`)) {
 				ctx.ui.notify(SETUP_NOTICE, "warning");
@@ -208,7 +209,13 @@ export function registerHooks(pi: ExtensionAPI, factory: Factory): void {
 			factory.ctx ??= ctx;
 			factory.applyDelta(reconcileBdCommand(command, textOf(event.content), event.isError));
 			if (factory.setupRequired) {
-				void factory.bd.detect().then(() => factory.updateUi(), () => undefined);
+				void factory.bd.detect().then(
+					() => {
+						factory.updateUi();
+						factory.announceRepair();
+					},
+					() => undefined,
+				);
 			} else {
 				void factory.refresh();
 			}

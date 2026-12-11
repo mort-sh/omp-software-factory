@@ -15,8 +15,9 @@ const adapter = (mode = "ok", timeoutMs = 3000, bin = FAKE_BD) =>
 	new BdAdapter(spawnExec({ FAKE_BD_MODE: mode, FAKE_BD_DIR: dir }), dir, { bin, timeoutMs, env: {} });
 
 describe("parsing", () => {
-	test("parseJson tolerates leading warnings", () => {
+	test("parseJson tolerates leading warnings and trailing noise", () => {
 		expect(parseJson('warning: x\n[{"id":"a-1"}]')).toEqual({ ok: true, data: [{ id: "a-1" }] });
+		expect(parseJson('{\n  "action": "init"\n}\n  ✓ Configured Dolt remote: origin')).toEqual({ ok: true, data: { action: "init" } });
 		expect(parseJson("").ok).toBe(false);
 		expect(parseJson("<<<nope>>>").ok).toBe(false);
 	});
@@ -75,6 +76,40 @@ describe("detect", () => {
 		expect(await hung.detect()).toBe("error");
 		expect(Date.now() - started).toBeLessThan(3000);
 		expect(await adapter("hang-all", 200).detect()).toBe("error");
+	});
+});
+
+describe("a checked-in .beads/ without its database (fresh clone)", () => {
+	const logged = (log: string) => fs.readFileSync(log, "utf8").trim().split("\n");
+	const nodb = (log: string) => new BdAdapter(spawnExec({ FAKE_BD_MODE: "nodb", FAKE_BD_DIR: dir, FAKE_BD_LOG: log }), dir, { bin: FAKE_BD, env: {} });
+
+	test("is restored with bd bootstrap and reported once", async () => {
+		writeJson(dir, "ready.json", [bead("fk-1")]);
+		const log = path.join(dir, "log");
+		const bd = nodb(log);
+		expect(await bd.detect()).toBe("ready");
+		expect(bd.snapshot.ready.map(b => b.id)).toEqual(["fk-1"]);
+		expect(logged(log)).toContain("bootstrap --yes --json");
+		expect(bd.takeRepair()).toBe(
+			"the Beads database was missing, so factory ran bd bootstrap (No existing database, remote, or backup — will create fresh database).",
+		);
+		expect(bd.takeRepair()).toBeUndefined();
+	});
+	test("a failed bootstrap is reported and not retried on every detect", async () => {
+		fs.writeFileSync(path.join(dir, "bootstrap_error"), "");
+		const log = path.join(dir, "log");
+		const bd = nodb(log);
+		expect(await bd.detect()).toBe("error");
+		expect(bd.lastError).toBe("bd bootstrap failed: Error: cloning from remote: authentication required");
+		expect(bd.takeRepair()).toBeUndefined();
+		expect(await bd.detect()).toBe("error");
+		expect(logged(log).filter(l => l.startsWith("bootstrap"))).toHaveLength(1);
+	});
+	test("other bd failures never trigger bootstrap", async () => {
+		const log = path.join(dir, "log");
+		const bd = new BdAdapter(spawnExec({ FAKE_BD_MODE: "fail", FAKE_BD_DIR: dir, FAKE_BD_LOG: log }), dir, { bin: FAKE_BD, env: {} });
+		expect(await bd.detect()).toBe("error");
+		expect(logged(log).some(l => l.startsWith("bootstrap"))).toBe(false);
 	});
 });
 

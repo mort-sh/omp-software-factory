@@ -10,6 +10,27 @@ import { spawnExec, tempDir } from "./helpers.ts";
 const hasBd = Bun.which("bd") !== null;
 const T = 60_000;
 
+describe.skipIf(!hasBd)("real bd: a checked-in .beads/ whose database is missing", () => {
+	test(
+		"detect runs bd bootstrap and comes up ready",
+		async () => {
+			const dir = tempDir("osf-boot-");
+			try {
+				const env = { BEADS_DIR: path.join(dir, ".beads"), BEADS_ACTOR: "factory-test", BD_NON_INTERACTIVE: "1" };
+				expect((await new BdAdapter(spawnExec(env), dir, { env, timeoutMs: 20_000 }).init({ stealth: true })).ok).toBe(true);
+				// What a fresh clone has: the tracked .beads/ files, not the gitignored database.
+				fs.rmSync(path.join(dir, ".beads", "embeddeddolt"), { recursive: true, force: true });
+				const bd = new BdAdapter(spawnExec(env), dir, { env, timeoutMs: 20_000 });
+				expect(await bd.detect()).toBe("ready");
+				expect(bd.takeRepair()).toStartWith("the Beads database was missing, so factory ran bd bootstrap");
+			} finally {
+				fs.rmSync(dir, { recursive: true, force: true });
+			}
+		},
+		T,
+	);
+});
+
 describe.skipIf(!hasBd)("real bd", () => {
 	let dir: string;
 	let env: Record<string, string>;
