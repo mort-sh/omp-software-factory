@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0 - 2026-12-11
+
+- In a project with a `.beads/` directory, bd needs no setup by hand. If bd is not installed, the factory installs it in the background (Homebrew, then npm, then Go), shows `factory: installing bd…` meanwhile and says when it is done; if every installer fails it names why and the command to run.
+- bd installed outside omp's PATH (omp started from a GUI, or bd just installed) is found in the usual install directories: `~/.local/bin`, `~/go/bin`, Go and npm global bins, `/opt/homebrew/bin`, `/usr/local/bin` and linuxbrew.
+- A checked-in `.beads/` whose database is missing (a fresh clone, a new machine) is restored with `bd bootstrap` instead of `bd is not responding … enforcement is paused`. When that creates a fresh database, the `issue-prefix` from `.beads/config.yaml` is applied, so issue ids keep the project's prefix.
+
 ## 0.3.0 - 2026-12-10
 
 - `/factory` alone opens a control panel over the session (interactive TUI) with five tabs: Overview (level and the layer it comes from, bd health, claims, queue, preset, scripts, settings files), Settings, Presets, Scripts and Help. It stays open after each change and confirms it in one row. `/factory status`, `/factory config`, `/factory preset` and `/factory script` open the matching tab; with arguments they work as commands, as they do in every other mode.
