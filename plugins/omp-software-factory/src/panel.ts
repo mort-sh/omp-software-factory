@@ -257,6 +257,7 @@ export function overviewView(data: PanelData, scope: Scope, glyphs: Glyphs = noG
 	const bd: Span[] = (() => {
 		if (ready) return [...toneMark(glyphs, "success"), { t: "ready" }, ...(data.version ? [{ t: ` v${data.version}`, s: "muted" }] : [])];
 		if (data.health === "error") return [...toneMark(glyphs, "error"), { t: "not responding", s: "error" }, ...(data.lastError ? [{ t: `${dot}${data.lastError}`, s: "muted" }] : [])];
+		if (data.health === "installing") return [...toneMark(glyphs, "running"), { t: "installing bd…", s: "warning" }];
 		return [...toneMark(glyphs, "warning"), { t: SETUP_REQUIRED, s: "warning" }, { t: `${dot}${SETUP_HINT}`, s: "muted" }];
 	})();
 	const checks = data.scripts.filter(s => s.check).length;

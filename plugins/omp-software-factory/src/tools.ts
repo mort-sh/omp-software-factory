@@ -28,6 +28,7 @@ function describe(bead: Bead): string {
 function unavailable(factory: Factory): ToolOutput | undefined {
 	if (factory.bd.health === "ready") return undefined;
 	if (factory.setupRequired) return fail(SETUP_REQUIRED_TOOL_TEXT, { setupRequired: true });
+	if (factory.bd.health === "installing") return fail("bd is being installed. Continue without bead tracking for now; the factory tools work once it finishes.");
 	return fail(`bd is not responding (${factory.bd.lastError ?? "unknown error"}). Continue without bead tracking.`);
 }
 

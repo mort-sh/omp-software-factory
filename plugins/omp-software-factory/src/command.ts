@@ -6,6 +6,7 @@
  */
 import * as os from "node:os";
 import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
+import { INSTALL_TIMEOUT_MS, INSTALLERS, type Installer } from "./bd.ts";
 import { closest, completeArgs, errorText, overviewText, type ParsedCommand, parseCommand, type Topic, topicText, type Catalog } from "./cli.ts";
 import {
 	BUILTIN_PRESET_NAMES,
@@ -303,18 +304,6 @@ function runDetails(run: ScriptRun): OutputDetails {
 // ---------------------------------------------------------------------------
 // Setup steps, shared by the panel and the dialog flow
 // ---------------------------------------------------------------------------
-
-interface Installer {
-	label: string;
-	command: string;
-	args: string[];
-}
-
-const INSTALLERS: readonly Installer[] = [
-	{ label: "Install with Homebrew", command: "brew", args: ["install", "beads"] },
-	{ label: "Install with npm", command: "npm", args: ["install", "-g", "@beads/bd"] },
-];
-const INSTALL_TIMEOUT_MS = 10 * 60_000;
 
 async function installersHere(factory: Factory): Promise<Installer[]> {
 	const found: Installer[] = [];

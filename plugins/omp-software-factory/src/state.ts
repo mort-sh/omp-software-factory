@@ -7,7 +7,7 @@ import { BdAdapter, type BdAdapterOptions, type ExecLike, extractJsonDocs, isRec
 import { type LayerChange, type Level, type LoadedConfig, layerPath, loadConfig, type Scope, type Script, writeLayer } from "./config.ts";
 import { bdInvocations } from "./gate.ts";
 import type { WidgetMount } from "./render.tsx";
-import { type Glyphs, type ScriptRun, type ShortcutConflictInfo, statusText, type WidgetView, widgetLines } from "./ui.ts";
+import { type Glyphs, INSTALL_HINT, type ScriptRun, type ShortcutConflictInfo, statusText, type WidgetView, widgetLines } from "./ui.ts";
 
 export const NAMESPACE = "io.github.mort-sh.omp-software-factory";
 export const STATE_ENTRY = `${NAMESPACE}.state`;
@@ -338,6 +338,35 @@ export class Factory {
 		this.reconcileSnapshot(this.bd.snapshot);
 		this.updateUi();
 		this.announceRepair();
+	}
+
+	/**
+	 * A beads-enabled project (`.beads/` found) on a machine without bd: install bd in the background,
+	 * then detect again (which also bootstraps a missing database). At most once per process. Never throws.
+	 */
+	autoInstall(): void {
+		if (this.bd.health !== "no-binary" || !this.bd.beadsDir || this.isSubagent || this.level === "off" || !once("install-bd")) return;
+		const notify = (text: string, tone: "info" | "error") => {
+			try {
+				this.ctx?.ui.notify(text, tone);
+			} catch {
+				// a closed UI must not break the install
+			}
+		};
+		notify("factory: this project uses Beads but bd is not installed; installing it now…", "info");
+		const install = this.bd.install();
+		this.updateUi();
+		void install.then(
+			result => {
+				this.detected = true;
+				this.reconcileSnapshot(this.bd.snapshot);
+				this.updateUi();
+				if (result.ok) notify(`factory: installed bd${this.bd.version ? ` v${this.bd.version}` : ""} ${result.data.replace(/^Install /, "")}.`, "info");
+				else notify(`factory: could not install bd: ${result.reason}. ${INSTALL_HINT}, then run /factory status.`, "error");
+				this.announceRepair();
+			},
+			() => undefined,
+		);
 	}
 
 	/** Tell the user, once, that detection repaired the database on its own. Never throws. */

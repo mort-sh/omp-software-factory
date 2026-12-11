@@ -272,6 +272,28 @@ describe("failure drills", () => {
 		await h.fire("session_switch");
 		expect(h.notes.filter(n => n.includes("bd bootstrap"))).toHaveLength(1);
 	});
+	test("a beads-enabled project on a machine without bd installs it in the background", async () => {
+		let installed = false;
+		const fake = spawnExec({ FAKE_BD_DIR: dir, FAKE_BD_MODE: "ok" });
+		const h = host({
+			level: "strict",
+			exec: async (command, args, options) => {
+				if (command === "brew") {
+					if (args[0] === "install") installed = true;
+					return { stdout: "", stderr: "", code: 0 };
+				}
+				if (command === "bd" && installed) return fake(FAKE_BD, args, options);
+				throw new Error("ENOENT");
+			},
+		});
+		await h.fire("session_start");
+		expect(h.notes).toContain("factory: this project uses Beads but bd is not installed; installing it now…");
+		expect(h.notes.some(n => n.includes("/factory setup"))).toBe(false);
+		await settle();
+		expect(h.factory.bd.health).toBe("ready");
+		expect(h.notes).toContain("factory: installed bd v9.9.9 with Homebrew.");
+		expect((await edit(h)).block).toBe(true);
+	});
 	test("tool_call survives hostile events and a broken ctx", async () => {
 		const h = host({ level: "strict" });
 		await h.fire("session_start");

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { BdAdapter, findBeadsDir, parseJson, toBeads } from "../src/bd.ts";
+import { BdAdapter, declaredPrefix, type ExecLike, findBeadsDir, parseJson, toBeads } from "../src/bd.ts";
 import { bead, FAKE_BD, spawnExec, tempDir, writeJson } from "./helpers.ts";
 
 let dir: string;
@@ -105,11 +105,85 @@ describe("a checked-in .beads/ without its database (fresh clone)", () => {
 		expect(await bd.detect()).toBe("error");
 		expect(logged(log).filter(l => l.startsWith("bootstrap"))).toHaveLength(1);
 	});
+	test("a fresh database gets the issue prefix the project declares", async () => {
+		fs.writeFileSync(path.join(dir, ".beads", "config.yaml"), '# issue-prefix: ""\nissue-prefix: "my-proj"  # kept\n');
+		const log = path.join(dir, "log");
+		const bd = new BdAdapter(spawnExec({ FAKE_BD_MODE: "nodb", FAKE_BD_DIR: dir, FAKE_BD_LOG: log }), dir, { bin: FAKE_BD, env: { BEADS_DIR: path.join(dir, ".beads") } });
+		expect(await bd.detect()).toBe("ready");
+		expect(logged(log)).toContain("rename-prefix my-proj");
+		expect(bd.takeRepair()).toEndWith("Issue prefix: my-proj.");
+	});
+	test("declaredPrefix ignores comments and a missing file", () => {
+		const beads = path.join(dir, ".beads");
+		expect(declaredPrefix(beads)).toBeUndefined();
+		fs.writeFileSync(path.join(beads, "config.yaml"), '# issue-prefix: ""\n');
+		expect(declaredPrefix(beads)).toBeUndefined();
+		fs.writeFileSync(path.join(beads, "config.yaml"), "issue-prefix: omp-software-factory\n");
+		expect(declaredPrefix(beads)).toBe("omp-software-factory");
+	});
 	test("other bd failures never trigger bootstrap", async () => {
 		const log = path.join(dir, "log");
 		const bd = new BdAdapter(spawnExec({ FAKE_BD_MODE: "fail", FAKE_BD_DIR: dir, FAKE_BD_LOG: log }), dir, { bin: FAKE_BD, env: {} });
 		expect(await bd.detect()).toBe("error");
 		expect(logged(log).some(l => l.startsWith("bootstrap"))).toBe(false);
+	});
+});
+
+describe("installing bd", () => {
+	/** A machine where `bd` exists only after a working installer ran; `tools` are the installers present. */
+	const machine = (tools: Record<string, number>) => {
+		const calls: string[] = [];
+		let installed = false;
+		const exec: ExecLike = async (command, args) => {
+			const name = path.basename(command);
+			calls.push(`${name} ${args.join(" ")}`);
+			if (name === "bd") {
+				if (!installed) throw new Error("ENOENT");
+				return { stdout: args[0] === "version" ? '{"version":"1.3.4"}' : "[]", stderr: "", code: 0 };
+			}
+			const code = tools[name];
+			if (code === undefined) throw new Error("ENOENT");
+			if (args[0] === "--version") return { stdout: "1.0", stderr: "", code: 0 };
+			if (code === 0) installed = true;
+			return { stdout: "", stderr: code === 0 ? "" : `Error: ${name} install failed`, code };
+		};
+		return { exec, calls };
+	};
+
+	test("uses the first installer present, then comes up ready", async () => {
+		const { exec, calls } = machine({ npm: 0, go: 0 });
+		const bd = new BdAdapter(exec, dir, { env: {} });
+		expect(await bd.detect()).toBe("no-binary");
+		const install = bd.install();
+		expect(bd.health).toBe("installing");
+		expect(await bd.detect()).toBe("installing");
+		expect(await install).toEqual({ ok: true, data: "Install with npm" });
+		expect(bd.health).toBe("ready");
+		expect(bd.version).toBe("1.3.4");
+		expect(calls).toContain("npm install -g @beads/bd");
+		expect(calls.some(c => c.startsWith("go install"))).toBe(false);
+	});
+	test("falls through failing installers and reports each", async () => {
+		const { exec } = machine({ brew: 1, npm: 0 });
+		const bd = new BdAdapter(exec, dir, { env: {} });
+		expect(await bd.install()).toEqual({ ok: true, data: "Install with npm" });
+		const none = new BdAdapter(machine({ brew: 1 }).exec, dir, { env: {} });
+		expect(await none.install()).toEqual({ ok: false, reason: "brew: Error: brew install failed" });
+		expect(none.health).toBe("no-binary");
+		expect(await new BdAdapter(machine({}).exec, dir, { env: {} }).install()).toEqual({ ok: false, reason: "no installer found (Homebrew, npm or Go)" });
+	});
+	test("finds bd off PATH (omp started from a GUI) and keeps using that path", async () => {
+		const home = path.join(dir, "home");
+		const local = path.join(home, ".local", "bin", "bd");
+		fs.mkdirSync(path.dirname(local), { recursive: true });
+		fs.writeFileSync(local, "");
+		const exec: ExecLike = async (command, args) => {
+			if (command !== local) throw new Error("ENOENT");
+			return { stdout: args[0] === "version" ? '{"version":"1.3.4"}' : "[]", stderr: "", code: 0 };
+		};
+		const bd = new BdAdapter(exec, dir, { env: { HOME: home } });
+		expect(await bd.detect()).toBe("ready");
+		expect(bd.bin).toBe(local);
 	});
 });
 

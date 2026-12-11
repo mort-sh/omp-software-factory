@@ -5,7 +5,8 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-export type BdHealth = "ready" | "no-binary" | "no-database" | "error";
+/** `installing`: the factory is installing bd on its own (a beads-enabled project on a machine without bd). */
+export type BdHealth = "ready" | "no-binary" | "no-database" | "error" | "installing";
 
 /** No `bd` on PATH or no Beads database here: one user-facing state, fixed by `/factory setup`. */
 export function needsSetup(health: BdHealth): boolean {
@@ -179,6 +180,58 @@ export interface BdAdapterOptions {
 	busyRetryMs?: readonly number[];
 }
 
+/** One way to install bd, tried in this order by `BdAdapter.install()` and offered by `/factory setup`. */
+export interface Installer {
+	label: string;
+	command: string;
+	args: string[];
+}
+
+export const INSTALLERS: readonly Installer[] = [
+	{ label: "Install with Homebrew", command: "brew", args: ["install", "beads"] },
+	{ label: "Install with npm", command: "npm", args: ["install", "-g", "@beads/bd"] },
+	{ label: "Install with Go", command: "go", args: ["install", "github.com/steveyegge/beads/cmd/bd@latest"] },
+];
+export const INSTALL_TIMEOUT_MS = 10 * 60_000;
+
+/**
+ * Where `name` lives when omp's PATH misses it: omp started from a GUI or a non-login shell,
+ * or bd was just installed by Homebrew, npm or `go install`. Existing files only, in search order.
+ */
+export function fallbackPaths(name: string, env: Record<string, string | undefined>): string[] {
+	const home = env.HOME;
+	const dirs = [
+		env.GOBIN,
+		env.GOPATH ? path.join(env.GOPATH, "bin") : undefined,
+		home ? path.join(home, "go", "bin") : undefined,
+		home ? path.join(home, ".local", "bin") : undefined,
+		env.npm_config_prefix ? path.join(env.npm_config_prefix, "bin") : undefined,
+		home ? path.join(home, ".npm-global", "bin") : undefined,
+		"/opt/homebrew/bin",
+		"/usr/local/bin",
+		"/home/linuxbrew/.linuxbrew/bin",
+	];
+	const found: string[] = [];
+	for (const dir of dirs) {
+		if (!dir) continue;
+		const file = path.join(dir, name);
+		if (!found.includes(file) && fs.existsSync(file)) found.push(file);
+	}
+	return found;
+}
+
+/** The `issue-prefix` a project declares in `.beads/config.yaml`, if any. */
+export function declaredPrefix(beadsDir: string): string | undefined {
+	let text: string;
+	try {
+		text = fs.readFileSync(path.join(beadsDir, "config.yaml"), "utf8");
+	} catch {
+		return undefined;
+	}
+	const match = /^issue-prefix:\s*["']?([A-Za-z0-9][A-Za-z0-9_-]*?)["']?\s*(?:#.*)?$/m.exec(text);
+	return match?.[1];
+}
+
 /** bd holds a workspace lock (`bd init` still finishing, or maintenance): worth a short wait, not an error dump. */
 const BUSY_RE = /workspace gate busy|maintenance operation is running/i;
 const BUSY_RETRY_MS: readonly number[] = [250, 500, 1000, 2000];
@@ -204,7 +257,10 @@ export class BdAdapter {
 	repaired: string | undefined;
 
 	readonly #exec: ExecLike;
-	readonly #bin: string;
+	/** `bd`, or the absolute path found by `fallbackPaths` when PATH misses it. */
+	#bin: string;
+	readonly #searchFallbacks: boolean;
+	#installing: Promise<BdResult<string>> | undefined;
 	readonly #timeout: number;
 	readonly #env: Record<string, string | undefined>;
 	readonly #busyRetry: readonly number[];
@@ -218,6 +274,7 @@ export class BdAdapter {
 		this.#exec = exec;
 		this.#cwd = cwd;
 		this.#bin = options.bin ?? "bd";
+		this.#searchFallbacks = options.bin === undefined;
 		this.#timeout = options.timeoutMs ?? 5000;
 		this.#env = options.env ?? process.env;
 		this.#busyRetry = options.busyRetryMs ?? BUSY_RETRY_MS;
@@ -268,15 +325,35 @@ export class BdAdapter {
 		return parsed.ok ? parsed : { ok: false, reason: parsed.reason };
 	}
 
-	/** Probe the binary and the database. Sets and returns `health`. Never throws. */
-	async detect(): Promise<BdHealth> {
-		let probe: ExecLikeResult | undefined;
+	get bin(): string {
+		return this.#bin;
+	}
+
+	/** `bd version` with `bin`; undefined when it cannot run at all. */
+	async #probe(bin: string): Promise<ExecLikeResult | undefined> {
 		try {
-			probe = await this.#exec(this.#bin, ["version", "--json"], { cwd: this.#cwd, timeout: this.#timeout });
+			const probe = await this.#exec(bin, ["version", "--json"], { cwd: this.#cwd, timeout: this.#timeout });
+			return probe.code !== 0 && !probe.killed ? undefined : probe;
 		} catch {
-			probe = undefined;
+			return undefined;
 		}
-		if (!probe || (probe.code !== 0 && !probe.killed)) {
+	}
+
+	/** Probe the binary and the database. Sets and returns `health`. Never throws. While installing, reports that. */
+	async detect(): Promise<BdHealth> {
+		if (this.#installing) return this.health;
+		this.beadsDir = findBeadsDir(this.#cwd, this.#env);
+		let probe = await this.#probe(this.#bin);
+		if (!probe && this.#searchFallbacks) {
+			for (const candidate of fallbackPaths("bd", this.#env)) {
+				probe = await this.#probe(candidate);
+				if (probe) {
+					this.#bin = candidate;
+					break;
+				}
+			}
+		}
+		if (!probe) {
 			this.version = undefined;
 			return this.#setHealth("no-binary");
 		}
@@ -286,11 +363,61 @@ export class BdAdapter {
 		}
 		const parsed = parseJson(probe.stdout);
 		this.version = parsed.ok && isRecord(parsed.data) && typeof parsed.data.version === "string" ? parsed.data.version : undefined;
-		this.beadsDir = findBeadsDir(this.#cwd, this.#env);
 		if (!this.beadsDir) return this.#setHealth("no-database");
 		let snapshot = await this.refresh();
 		if (snapshot.stale && (await this.#repair())) snapshot = await this.refresh();
 		return this.#setHealth(snapshot.stale ? "error" : "ready");
+	}
+
+	/**
+	 * Install bd with the first installer present here (Homebrew, npm, Go), then detect again.
+	 * Concurrent calls share one run; `health` reads `installing` meanwhile. Ok with the installer's label.
+	 */
+	install(): Promise<BdResult<string>> {
+		this.#installing ??= this.#doInstall().finally(() => {
+			this.#installing = undefined;
+		});
+		return this.#installing;
+	}
+
+	async #doInstall(): Promise<BdResult<string>> {
+		this.#setHealth("installing");
+		const failures: string[] = [];
+		let used: string | undefined;
+		for (const installer of INSTALLERS) {
+			const tool = await this.#findTool(installer.command);
+			if (!tool) continue;
+			try {
+				const run = await this.#exec(tool, installer.args, { cwd: this.#cwd, timeout: INSTALL_TIMEOUT_MS });
+				if (run.code === 0 && !run.killed) {
+					used = installer.label;
+					break;
+				}
+				failures.push(`${installer.command}: ${run.killed ? "timed out" : shortReason(run.stderr) || `exit ${run.code}`}`);
+			} catch (error) {
+				failures.push(`${installer.command}: ${error instanceof Error ? error.message : String(error)}`);
+			}
+		}
+		this.#installing = undefined;
+		const health = await this.detect();
+		if (used && health === "no-binary") return { ok: false, reason: `${used.toLowerCase()} finished, but bd is still not found` };
+		if (used) return { ok: true, data: used };
+		return {
+			ok: false,
+			reason: failures.length > 0 ? failures.join("; ") : "no installer found (Homebrew, npm or Go)",
+		};
+	}
+
+	/** `name` on PATH, else its first fallback location. */
+	async #findTool(name: string): Promise<string | undefined> {
+		for (const candidate of [name, ...fallbackPaths(name, this.#env)]) {
+			try {
+				if ((await this.#exec(candidate, ["--version"], { cwd: this.#cwd, timeout: 5000 })).code === 0) return candidate;
+			} catch {
+				// not here
+			}
+		}
+		return undefined;
 	}
 
 	/** The last automatic repair, once: the caller tells the user. */
@@ -316,6 +443,19 @@ export class BdAdapter {
 		}
 		const reason = isRecord(result.data) && typeof result.data.reason === "string" ? shortReason(result.data.reason) : undefined;
 		this.repaired = `the Beads database was missing, so factory ran bd bootstrap${reason ? ` (${reason})` : ""}.`;
+		// A fresh database takes its prefix from the database name (`my_project-…`); keep the one the project declares.
+		const prefix = isRecord(result.data) && result.data.action === "init" ? declaredPrefix(dir) : undefined;
+		if (prefix) {
+			// bd 1.3.4 answers an empty rename in plain text even with --json: the exit code is the result.
+			let failure: string | undefined;
+			try {
+				const renamed = await this.#exec(this.#bin, ["rename-prefix", prefix], { cwd: this.#cwd, timeout: this.#timeout });
+				if (renamed.code !== 0 || renamed.killed) failure = renamed.killed ? "bd timed out" : shortReason(renamed.stderr) || `exit ${renamed.code}`;
+			} catch (error) {
+				failure = error instanceof Error ? error.message : String(error);
+			}
+			this.repaired += failure ? ` Could not set the issue prefix to ${prefix}: ${failure}.` : ` Issue prefix: ${prefix}.`;
+		}
 		return true;
 	}
 

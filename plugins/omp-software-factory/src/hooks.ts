@@ -87,6 +87,7 @@ export function registerHooks(pi: ExtensionAPI, factory: Factory): void {
 			factory.pruneClaims(factory.bd.snapshot);
 			factory.updateUi();
 			factory.announceRepair();
+			factory.autoInstall();
 
 			if (factory.setupRequired && factory.level !== "off" && !factory.isSubagent && once(`setup:${factory.cwd}`)) {
 				ctx.ui.notify(SETUP_NOTICE, "warning");

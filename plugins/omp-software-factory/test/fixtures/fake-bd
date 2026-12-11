@@ -37,6 +37,7 @@ case "$1" in
 	create) n=$(cat "$dir/.n" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$dir/.n"
 		echo '{"id":"fk-new'"$n"'","title":"'"$2"'","status":"open","priority":2,"issue_type":"task","schema_version":1}' ;;
 	dep) echo '{"status":"added","schema_version":1}' ;;
+	rename-prefix) echo "No issues to rename. Updating prefix to $2" ;;
 	init) mkdir -p "$PWD/.beads"; exit 0 ;;
 	*) echo "Error: unknown command \"$1\" for \"bd\"" >&2; exit 1 ;;
 esac

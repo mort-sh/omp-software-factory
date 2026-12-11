@@ -115,6 +115,7 @@ export function statusText(
 	if (level === "off") return tag("status.disabled", "factory: off");
 	if (needsSetup(health)) return tag("status.warning", `factory: ${SETUP_REQUIRED}${sep(glyphs)}${SETUP_HINT}`);
 	if (health === "error") return tag("status.error", "factory: bd error");
+	if (health === "installing") return tag("status.running", "factory: installing bd…");
 	const parts = [tag("status.success", `factory: ${level}`)];
 	if (claimed.length > 0) parts.push(tag("status.running", claimSummary(claimed)));
 	else if (level === "strict") parts.push(tag("status.warning", "no claim"));
