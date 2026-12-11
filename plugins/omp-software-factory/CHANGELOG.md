@@ -1,5 +1,7 @@
 # Changelog
 
+## Unreleased
+
 ## 0.4.0 - 2026-12-11
 
 - In a project with a `.beads/` directory, bd needs no setup by hand. If bd is not installed, the factory installs it in the background (Homebrew, then npm, then Go), shows `factory: installing bd…` meanwhile and says when it is done; if every installer fails it names why and the command to run.

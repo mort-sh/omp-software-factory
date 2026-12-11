@@ -63,25 +63,31 @@ This protocol applies when ending a Beads implementation workflow. It is subordi
 ```bash
 cd plugins/omp-software-factory
 bun install
-bun test            # unit tests, plus integration tests when bd is installed
-bun run typecheck   # tsc --noEmit
+bun run verify      # typecheck + bun test: unit tests, plus integration tests when bd is installed
 bun run screenshots # regenerate docs/images/*.svg; rerun after changing src/ui.ts, src/panel.ts or src/render.tsx
                     # (test/screenshots.test.ts fails on stale pictures)
 ```
 
-## Releasing
+From the repository root, `bun scripts/release.ts check` runs the release gate CI runs (the checks in
+`.config/release.json`: `bun run verify` and the release tooling's own tests).
 
-Write the `## <version> - <date>` entry in `plugins/omp-software-factory/CHANGELOG.md` and commit it, then:
+## Commits, pull requests and releases
+
+`CONTRIBUTING.md` holds the conventions shared by the four mort-sh omp extensions: one-line Conventional Commits with
+no trailers, squash-merged pull requests with Conventional titles, and a line under `## Unreleased` in
+`plugins/omp-software-factory/CHANGELOG.md` for every user-visible change. `scripts/release.ts`, `.github/workflows/ci.yml`
+and the `.github` templates are identical in all four repositories.
 
 ```bash
-scripts/release.sh 0.5.0            # tests, bumps package.json + .omp-plugin/marketplace.json, tags, pushes, GitHub release, then mort-market
-scripts/publish-mort-market.sh      # mort-market only: pin the newest v* tag (or pass a tag) and push
+bun scripts/release.ts prepare minor --dry-run   # preview: version, files, notes
+bun scripts/release.ts prepare minor             # or patch, major, X.Y.Z: opens the release pull request
 ```
 
-Every release must reach [mort-market](https://github.com/mort-sh/mort-market), which pins this repo as the submodule
-`plugins/omp-software-factory` at a commit. `publish-mort-market.sh` moves that submodule to the tag, sets the same sha and
-version in its catalog and README, regenerates its README pictures, runs its `check-pins.sh`, and pushes. It uses
-`../mort-market` (or `$MORT_MARKET_DIR`), cloning it when missing; the mort-market clone must be clean and on `main`.
+The release pull request moves the `## Unreleased` notes under `## X.Y.Z - <date>` and sets the version in
+`plugins/omp-software-factory/package.json` and `.omp-plugin/marketplace.json`. Merging it makes CI tag `vX.Y.Z`, publish
+the GitHub release and start [mort-market](https://github.com/mort-sh/mort-market)'s sync, which pins the tag (catalog
+`sha` and `version`, the `plugins/omp-software-factory` submodule, README row and pictures; it also runs hourly). Never
+tag, bump the version or move mort-market's pin by hand.
 
 ## Architecture Overview
 
