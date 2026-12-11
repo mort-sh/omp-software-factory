@@ -12,6 +12,7 @@
 	"scripts": {
 		"test": "bun test",
 		"typecheck": "tsc --noEmit",
+		"verify": "bun run typecheck && bun test",
 		"screenshots": "bun scripts/screenshots.ts"
 	},
 	"devDependencies": {
