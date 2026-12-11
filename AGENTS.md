@@ -2,6 +2,9 @@
 
 This project uses **bd** (beads) for issue tracking. Run `bd prime` for full workflow context.
 
+Commits, pull requests, the changelog and releases follow `CONTRIBUTING.md` (one-line Conventional Commits, no
+trailers; `bun scripts/release.ts prepare <bump>` opens a release pull request). `CLAUDE.md` has build and test commands.
+
 > **Architecture in one line:** Issues live in a local Dolt database
 > (`.beads/dolt/`); cross-machine sync uses `bd dolt push/pull` (a
 > git-compatible protocol), stored under `refs/dolt/data` on your git
