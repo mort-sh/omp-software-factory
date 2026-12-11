@@ -62,8 +62,9 @@ bun scripts/release.ts prepare minor             # or patch, major, X.Y.Z
 1. `prepare` starts `release/vX.Y.Z` from `origin/main`, moves the `## Unreleased` notes under `## X.Y.Z - <today>`,
    sets the version, runs the checks, commits `chore(release): vX.Y.Z`, pushes the branch and opens the release pull
    request. It refuses an empty `## Unreleased` section, a version that does not move forward and a tag that exists.
-2. Merge the pull request. On `main`, CI runs `bun scripts/release.ts publish`: it tags the merged commit `vX.Y.Z`
-   (annotated) and publishes the GitHub release with the changelog section as notes.
+2. Merge the pull request. On `main`, CI runs `bun scripts/release.ts publish`: it tags the commit that bumped the
+   version, the merged release pull request, `vX.Y.Z` (annotated) and publishes the GitHub release with the changelog
+   section as notes. A repository's first version, never bumped, is not tagged; its next release is the first.
 3. mort-market pins the release: its **Sync releases** workflow moves the catalog entry (`sha` and `version`), the
    submodule, the README row and the pictures to the tag, runs its checks and pushes. It runs every hour; `publish`
    starts it at once when it can (with your `gh` login when run locally, or the optional `MORT_MARKET_TOKEN` secret, a

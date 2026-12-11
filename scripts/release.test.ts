@@ -1,5 +1,8 @@
 // Tests for scripts/release.ts, which is shared verbatim by the mort-sh omp extensions (this file too).
 import { describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
 	changelogNotes,
 	compareVersions,
@@ -9,6 +12,7 @@ import {
 	parseConfig,
 	parseVersion,
 	releaseChangelog,
+	releaseCommit,
 	setVersion,
 } from "./release";
 
@@ -146,5 +150,45 @@ describe("config", () => {
 		expect(() => parseConfig(JSON.stringify({ ...valid, name: "Omp X" }))).toThrow('"name"');
 		expect(() => parseConfig(JSON.stringify({ ...valid, checks: [] }))).toThrow('"checks"');
 		expect(() => parseConfig(JSON.stringify({ ...valid, versionFiles: "a.json" }))).toThrow('"versionFiles"');
+	});
+});
+
+describe("release commit", () => {
+	/** A throwaway repository; each step writes package.json at a version and commits, and returns the commit. */
+	function history(versions: string[]): { root: string; commits: string[] } {
+		const root = mkdtempSync(join(tmpdir(), "release-commit-"));
+		const git = (...args: string[]): string => {
+			const proc = Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: root });
+			if (proc.exitCode !== 0) throw new Error(proc.stderr.toString());
+			return proc.stdout.toString().trim();
+		};
+		git("init", "-q", "-b", "main");
+		const commits = versions.map((version, i) => {
+			writeFileSync(join(root, "package.json"), `{ "version": "${version}" }\n`);
+			writeFileSync(join(root, "file.txt"), String(i));
+			git("add", "-A");
+			git("commit", "-q", "-m", `c${i}`);
+			return git("rev-parse", "HEAD");
+		});
+		return { root, commits };
+	}
+
+	test("is the commit that bumped the version, not HEAD", () => {
+		const { root, commits } = history(["0.1.0", "0.1.0", "0.2.0", "0.2.0", "0.2.0"]);
+		try {
+			expect(releaseCommit(root, "package.json", "0.2.0")).toBe(commits[2]);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+
+	test("is undefined for a first version that was never bumped, or a version HEAD does not carry", () => {
+		const { root } = history(["0.1.0", "0.1.0"]);
+		try {
+			expect(releaseCommit(root, "package.json", "0.1.0")).toBeUndefined();
+			expect(releaseCommit(root, "package.json", "0.2.0")).toBeUndefined();
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
 	});
 });

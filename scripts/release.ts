@@ -11,9 +11,10 @@
  *       every manifest, runs the checks, commits `chore(release): v<version>` on `release/v<version>`, pushes it and opens
  *       the release pull request. Merging it releases.
  *   bun scripts/release.ts publish [--dry-run]
- *       For the version in package.json at HEAD (CI runs it on every push to main): tags HEAD `v<version>` (annotated)
- *       unless that tag exists, creates the GitHub release from the changelog notes unless it exists, and asks
- *       mort-market to pin the release. Does nothing when both exist.
+ *       For the version in package.json at HEAD (CI runs it on every push to main): tags the commit that bumped the
+ *       version to it `v<version>` (annotated) unless that tag exists, creates the GitHub release from the changelog
+ *       notes unless it exists, and asks mort-market to pin the release. Does nothing when both exist, or when the
+ *       version was never bumped (a repository's first version is released by the next bump). Needs full history.
  *   bun scripts/release.ts notes [<version>]
  *       Prints a version's changelog notes (default: the version in package.json).
  *
@@ -223,6 +224,34 @@ function packageVersion(json: string, where: string): string {
 	return version;
 }
 
+/**
+ * The commit that set the manifest's version to `version`: the newest commit on HEAD's first-parent line whose manifest
+ * says `version` while its first parent's says another. Undefined when no commit bumped it to that version (the
+ * repository's first version), so publish never tags an arbitrary commit.
+ */
+export function releaseCommit(root: string, manifest: string, version: string): string | undefined {
+	const versionAt = (rev: string): string | undefined => {
+		const proc = Bun.spawnSync(["git", "show", `${rev}:${manifest}`], {
+			cwd: root,
+			stdout: "pipe",
+			stderr: "ignore",
+		});
+		if (proc.exitCode !== 0) return undefined;
+		try {
+			return packageVersion(proc.stdout.toString(), manifest);
+		} catch {
+			return undefined;
+		}
+	};
+	const commits = run(["git", "log", "--first-parent", "--format=%H", "HEAD", "--", manifest], root).split("\n");
+	for (const commit of commits.filter(Boolean)) {
+		if (versionAt(commit) !== version) return undefined;
+		const before = versionAt(`${commit}^`);
+		if (before !== version) return before === undefined ? undefined : commit;
+	}
+	return undefined;
+}
+
 function runChecks({ config, pkgDir }: Repo): void {
 	for (const command of config.checks) {
 		log(`check: ${command}`);
@@ -313,17 +342,24 @@ function publish(r: Repo, dryRun: boolean): void {
 	if (!tagged && latest && compareVersions(version, latest) <= 0) {
 		throw new Failure(`${r.manifest} says ${version}, which is not above the latest tag v${latest}`);
 	}
+	if (!tagged && run(["git", "rev-parse", "--is-shallow-repository"], root).trim() === "true") {
+		throw new Failure("publish needs the full history to find the release commit: fetch with --unshallow");
+	}
+	const commit = tagged ? undefined : releaseCommit(root, r.manifest, version);
+	if (!tagged && !commit) {
+		log(`no commit bumped ${r.manifest} to ${version} (its first version); the next release is the first tag`);
+		return;
+	}
 	const notes = changelogNotes(readFileSync(path.join(root, r.changelog), "utf8"), version);
-	const head = run(["git", "rev-parse", "HEAD"], root).trim();
-	log(`${config.name} ${tag}: ${tagged ? "tagged already" : `tag ${head.slice(0, 7)}`}, create the GitHub release`);
+	log(`${config.name} ${tag}: ${commit ? `tag ${commit.slice(0, 7)}` : "tagged already"}, create the GitHub release`);
 	if (dryRun) {
 		process.stdout.write(`${notes}\n`);
 		log("dry run: nothing tagged, released or dispatched");
 		return;
 	}
 
-	if (!tagged) {
-		run(["git", "tag", "-a", tag, "-m", tag, head], root);
+	if (commit) {
+		run(["git", "tag", "-a", tag, "-m", tag, commit], root);
 		run(["git", "push", "-q", "origin", `refs/tags/${tag}`], root);
 		log(`pushed ${tag}`);
 	}
