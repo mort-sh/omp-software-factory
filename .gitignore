@@ -1,6 +1,7 @@
 node_modules
 .DS_Store
 .superpowers
+.omc/
 
 # Beads / Dolt files (added by bd init)
 .dolt/
