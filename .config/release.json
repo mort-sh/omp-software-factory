@@ -2,5 +2,5 @@
 	"name": "omp-software-factory",
 	"packageDir": "plugins/omp-software-factory",
 	"versionFiles": [".omp-plugin/marketplace.json"],
-	"checks": ["bun run verify", "cd ../.. && bun test ./scripts/release.test.ts"]
+	"checks": ["bun run verify", "cd ../.. && bun test ./scripts/"]
 }
