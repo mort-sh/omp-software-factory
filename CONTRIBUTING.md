@@ -6,8 +6,9 @@ omp-software-factory is one of the mort-sh omp extensions, with
 [omp-software-factory](https://github.com/mort-sh/omp-software-factory) and
 [omp-worktrunk-extension](https://github.com/mort-sh/omp-worktrunk-extension). Users install them from the
 [mort-market](https://github.com/mort-sh/mort-market) catalog. All four follow the conventions below, share
-`scripts/release.ts`, `.github/workflows/ci.yml` and the issue and pull request templates word for word, and keep their
-own settings in `.config/release.json`. Change a shared file in all four repositories at once.
+`scripts/release.ts`, `scripts/omp-integration.ts`, the workflows, `.github/omp-integration.Dockerfile` and the issue and
+pull request templates word for word, and keep their own settings in `.config/release.json` and
+`.config/omp-integration.json`. Change a shared file in all four repositories at once.
 
 ## Commits
 
@@ -39,10 +40,26 @@ trailer would survive them. CI rejects a pull request whose title or commit subj
 - Branch from `main`. Worktrees go through worktrunk: `wt switch --create <branch>`.
 - The title is a Conventional Commit subject: pull requests are squash-merged and the title becomes the commit on `main`.
 - Fill in the template. CI's **Release gate** runs `bun scripts/release.ts check`, the checks in
-  `.config/release.json`; run the same command before you push.
+  `.config/release.json`; run the same command before you push. **omp integration** must pass too (below).
 - A change users can see adds a line under `## Unreleased` in `plugins/omp-software-factory/CHANGELOG.md`, written for users: what changed for them,
   not how.
 - Regenerate the README pictures with `bun run screenshots` (in `plugins/omp-software-factory`) when rendering or text they quote changes.
+
+## Integration with omp
+
+`bun scripts/omp-integration.ts` installs the extension into a throwaway omp home the way mort-market does
+(`omp plugin marketplace add`, then `omp plugin install`) and drives real omp sessions with it against a stub model on
+127.0.0.1. It checks that omp offers the extension's tools and lists its slash commands, that each step in
+`.config/omp-integration.json` works (a tool call, a prompt, or a command typed into omp's TUI), and that omp logged no
+extension error. It tests the `omp` on your PATH and never touches your own omp home.
+
+`--docker` builds `.github/omp-integration.Dockerfile` with the newest omp (`--omp <version or tag>` for another) and
+the config's `setup` (the tools the extension wraps), then runs the same checks in it. The **omp integration** workflow
+does that on every pull request, every push to `main` and daily, so an omp release that breaks the extension shows up
+within a day: a failed daily run opens an issue (or comments on the open one). Fix the extension in a pull request, or
+report the regression to omp.
+
+A new tool, command or behaviour gets a step in `.config/omp-integration.json`.
 
 ## Versions and the changelog
 
