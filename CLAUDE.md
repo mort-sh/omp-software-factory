@@ -69,7 +69,10 @@ bun run screenshots # regenerate docs/images/*.svg; rerun after changing src/ui.
 ```
 
 From the repository root, `bun scripts/release.ts check` runs the release gate CI runs (the checks in
-`.config/release.json`: `bun run verify` and the release tooling's own tests).
+`.config/release.json`: `bun run verify` and the tests of the shared scripts). `bun scripts/omp-integration.ts`
+installs the plugin into a throwaway omp home and drives real omp sessions with it (`.config/omp-integration.json`
+says what to check; it needs `bd` on PATH); `--docker` does it with the newest omp in a container, as the
+omp integration workflow does on every pull request and daily.
 
 ## Commits, pull requests and releases
 

@@ -13,19 +13,22 @@ export function spawnExec(env: Record<string, string | undefined> = {}): ExecLik
 			env: { ...process.env, ...env },
 			stdout: "pipe",
 			stderr: "pipe",
+			// Its own process group, so a kill reaches the whole tree as the host's exec (ptree) does: killing only
+			// `sh -c` leaves the command it forked holding the output pipes open until that command ends.
+			detached: true,
 		});
 		let killed = false;
-		const timer = options?.timeout
-			? setTimeout(() => {
-					killed = true;
-					proc.kill("SIGKILL");
-				}, options.timeout)
-			: undefined;
-		// A stop request kills the process, as the host's exec does with its signal.
-		options?.signal?.addEventListener("abort", () => {
+		const kill = () => {
 			killed = true;
-			proc.kill("SIGKILL");
-		});
+			try {
+				process.kill(-proc.pid, "SIGKILL");
+			} catch {
+				proc.kill("SIGKILL");
+			}
+		};
+		const timer = options?.timeout ? setTimeout(kill, options.timeout) : undefined;
+		// A stop request kills the process tree, as the host's exec does with its signal.
+		options?.signal?.addEventListener("abort", kill);
 		const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
 		if (timer) clearTimeout(timer);
 		return { stdout, stderr, code: killed ? -1 : code, killed };

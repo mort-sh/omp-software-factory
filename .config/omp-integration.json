@@ -1,0 +1,18 @@
+{
+	"$comment": "What bun scripts/omp-integration.ts checks in a real omp session (see that script).",
+	"setup": "bun add -g --trust @beads/bd",
+	"prepare": ["bd metrics off", "bd init --non-interactive --quiet", "bd create 'omp-integration task' -t task -p 1"],
+	"tools": ["factory_status", "factory_claim", "factory_close", "factory_discover"],
+	"commands": ["factory"],
+	"steps": [
+		{ "call": "factory_status", "expect": "Ready \\(1\\):\\s+\\S+ \\[P1\\] omp-integration task" },
+		{ "call": "factory_claim", "expect": "Claimed \\S+ \\[P1\\] omp-integration task" },
+		{
+			"call": "factory_discover",
+			"arguments": { "title": "omp-integration follow-up" },
+			"expect": "Filed \\S+ \\[P2\\] omp-integration follow-up \\(discovered from \\S+\\)"
+		},
+		{ "call": "factory_close", "arguments": { "reason": "done by omp-integration" }, "expect": "^Closed \\S+\\.$" },
+		{ "tui": "/factory status", "expect": "bd +✓ ready" }
+	]
+}
