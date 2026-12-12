@@ -12,7 +12,7 @@
 		{
 			"name": "omp-software-factory",
 			"description": "Beads-driven workflow for omp: claim before you edit, close when done. Three enforcement levels (off / nudge / strict), switchable from the TUI.",
-			"version": "0.4.2",
+			"version": "0.4.3",
 			"source": "./plugins/omp-software-factory",
 			"category": "development",
 			"license": "MIT",

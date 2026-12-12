@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.4.3 - 2026-12-12
+
+- The factory repository no longer ships Claude, Codex, or Cursor setup files. Beads setup keeps agent skills in `.agents/` and does not generate editor-specific folders.
+
 ## 0.4.2 - 2026-12-12
 
 - The widget now stays the last one below the prompt when omp-worktrunk-extension's widget is shown there too, including after re-enabling the factory extension. Its rows sit one cell in so the two widgets line up.
