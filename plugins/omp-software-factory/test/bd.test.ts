@@ -45,6 +45,17 @@ describe("findBeadsDir", () => {
 });
 
 describe("detect", () => {
+	test("uses a 15s default timeout when none is configured", async () => {
+		const seen: number[] = [];
+		const exec: ExecLike = async (_command, args, options) => {
+			seen.push(options?.timeout ?? -1);
+			return { stdout: args[0] === "version" ? '{"version":"1.0.0"}' : "[]", stderr: "", code: 0 };
+		};
+		const bd = new BdAdapter(exec, dir, { env: {} });
+		expect(await bd.detect()).toBe("ready");
+		expect(seen.every(timeout => timeout === 15_000)).toBe(true);
+	});
+
 	test("ready with snapshot", async () => {
 		writeJson(dir, "ready.json", [bead("fk-1"), bead("fk-2")]);
 		writeJson(dir, "in_progress.json", [bead("fk-3", { status: "in_progress" })]);
