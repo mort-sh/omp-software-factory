@@ -231,6 +231,12 @@ export interface FactoryOptions {
 
 const WIDGET_OPTIONS = { placement: "belowEditor" } as const;
 
+/**
+ * `pi.events` channel on which an extension says it added a widget above or below the prompt, with
+ * `{ key, placement }` (omp-worktrunk-extension emits it).
+ */
+export const WIDGET_PLACED_CHANNEL = "widget:placed";
+
 /** How long `/factory run` lets a script run before stopping it. */
 export const SCRIPT_TIMEOUT_MS = 10 * 60_000;
 
@@ -531,6 +537,24 @@ export class Factory {
 				this.#widget.update(view);
 				if (!shown) ctx.ui.setWidget(STATUS_KEY, this.#widget.factory, WIDGET_OPTIONS);
 			}
+		} catch {
+			// UI is decorative; never let it break a handler.
+		}
+	}
+
+	/**
+	 * Keeps the TUI widget the last one below the prompt. The host stacks the widgets of one placement in the order
+	 * they were first set and cannot reorder them, so when another extension says (on `WIDGET_PLACED_CHANNEL`) that
+	 * it added one there, ours is taken out and set again, which puts it at the end.
+	 */
+	onWidgetPlaced(placed: unknown): void {
+		const ctx = this.ctx;
+		const { key, placement } = (placed ?? {}) as { key?: unknown; placement?: unknown };
+		if (placement !== WIDGET_OPTIONS.placement || key === STATUS_KEY) return;
+		if (!ctx?.hasUI || ctx.mode !== "tui" || !this.#widget || this.#lastWidget === undefined) return;
+		try {
+			ctx.ui.setWidget(STATUS_KEY, undefined);
+			ctx.ui.setWidget(STATUS_KEY, this.#widget.factory, WIDGET_OPTIONS);
 		} catch {
 			// UI is decorative; never let it break a handler.
 		}

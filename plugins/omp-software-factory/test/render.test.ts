@@ -67,7 +67,8 @@ describe("widget", () => {
 		widget.update({ ...busy, claimed: [], ready: [] });
 		const rows = screenOf(() => widget.factory(), 80);
 		expect(rows).toHaveLength(2);
-		expect(rows[1]).toContain("no ready beads");
+		// One cell in, like the rows of the widgets it stacks with.
+		expect(rows[1]).toMatch(/^ \S.*no ready beads$/);
 	});
 
 	test("an update repaints the mounted widget; no remount needed", () => {

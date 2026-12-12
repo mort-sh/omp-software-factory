@@ -26,6 +26,8 @@ interface Host {
 	notes: string[];
 	env: Record<string, string>;
 	fire: (name: string, event?: Record<string, unknown>, ctx?: any) => Promise<any>;
+	/** Send `data` to the `pi.events` listeners of `channel`. */
+	emit: (channel: string, data: unknown) => void;
 }
 
 let dir: string;
@@ -70,8 +72,10 @@ function host(
 		widget,
 		...(options.shortcutConflict ? { shortcutConflict: options.shortcutConflict } : {}),
 	});
+	const listeners = new Map<string, (data: unknown) => void>();
 	const pi: any = {
 		on: (name: string, handler: Handler) => handlers.set(name, handler),
+		events: { on: (channel: string, listener: (data: unknown) => void) => listeners.set(channel, listener) },
 		logger: { warn: () => undefined },
 		getShortcutConflict: () => undefined,
 	};
@@ -92,7 +96,8 @@ function host(
 		setInterval: () => 0,
 	};
 	const fire = async (name: string, event: Record<string, unknown> = {}, c: any = ctx) => handlers.get(name)?.({ type: name, ...event }, c);
-	return { factory, handlers, ctx, entries, status, widgets, views, notes, env, fire };
+	const emit = (channel: string, data: unknown) => listeners.get(channel)?.(data);
+	return { factory, handlers, ctx, entries, status, widgets, views, notes, env, fire, emit };
 }
 
 const edit = (h: Host, p = "src/a.ts") => h.fire("tool_call", { toolName: "write", toolCallId: "t", input: { path: p } });
@@ -448,6 +453,30 @@ describe("widget lifecycle", () => {
 		h.factory.setLevel("project", "nudge");
 		expect(typeof h.widgets.at(-1)?.content).toBe("function");
 		expect(h.widgets).toHaveLength(3);
+	});
+	test("set again, so it is last, when another extension adds a widget below the prompt", async () => {
+		writeJson(dir, "ready.json", [bead("fk-1")]);
+		const h = host({ widget: true });
+		// Nothing is shown yet: nothing to move.
+		h.emit("widget:placed", { key: "worktrunk-tree", placement: "belowEditor" });
+		expect(h.widgets).toHaveLength(0);
+		await h.fire("session_start");
+		expect(h.widgets).toHaveLength(1);
+
+		h.emit("widget:placed", { key: "worktrunk-tree", placement: "belowEditor" });
+		expect(h.widgets.slice(1).map(w => typeof w.content)).toEqual(["undefined", "function"]);
+		expect(h.widgets.at(-1)?.placement).toBe("belowEditor");
+
+		// Widgets above the prompt, its own widget and junk leave it where it is.
+		h.emit("widget:placed", { key: "worktrunk-tree", placement: "aboveEditor" });
+		h.emit("widget:placed", { key: "software-factory", placement: "belowEditor" });
+		h.emit("widget:placed", undefined);
+		expect(h.widgets).toHaveLength(3);
+
+		h.factory.setLevel("project", "off");
+		h.emit("widget:placed", { key: "worktrunk-tree", placement: "belowEditor" });
+		expect(h.widgets.at(-1)?.content).toBeUndefined();
+		expect(h.widgets).toHaveLength(4);
 	});
 	test("RPC gets plain lines", async () => {
 		writeJson(dir, "ready.json", [bead("fk-1")]);

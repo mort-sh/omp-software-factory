@@ -57,40 +57,40 @@
 <text x="471.6" y="246" textLength="8.4" fill="#8f97a5">1</text>
 <text x="488.4" y="246" textLength="58.8" fill="#8f97a5">blocked</text>
 <text x="555.6" y="246" textLength="235.2" fill="#30a6d3">────────────────────────────</text>
-<text x="18" y="266" textLength="8.4" fill="#e1d22a">⟳</text>
-<text x="43.2" y="266" textLength="67.2" fill="#febc38" font-weight="700">acme-9k2</text>
-<text x="118.8" y="266" textLength="16.8" fill="#a2a8b4">P1</text>
-<text x="144" y="266" textLength="42" fill="#e5e5e7" font-weight="700">Retry</text>
-<text x="194.4" y="266" textLength="50.4" fill="#e5e5e7" font-weight="700">failed</text>
-<text x="253.2" y="266" textLength="58.8" fill="#e5e5e7" font-weight="700">webhook</text>
-<text x="320.4" y="266" textLength="84" fill="#e5e5e7" font-weight="700">deliveries</text>
-<text x="412.8" y="266" textLength="58.8" fill="#8f97a5">claimed</text>
-<text x="18" y="286" textLength="16.8" fill="#a2a8b4">⏳</text>
-<text x="43.2" y="286" textLength="67.2" fill="#febc38">acme-3fd</text>
-<text x="118.8" y="286" textLength="16.8" fill="#a2a8b4">P0</text>
-<text x="144" y="286" textLength="84" fill="#e5e5e7">Rate-limit</text>
-<text x="236.4" y="286" textLength="25.2" fill="#e5e5e7">the</text>
-<text x="270" y="286" textLength="50.4" fill="#e5e5e7">public</text>
-<text x="328.8" y="286" textLength="50.4" fill="#e5e5e7">search</text>
-<text x="387.6" y="286" textLength="67.2" fill="#e5e5e7">endpoint</text>
-<text x="18" y="306" textLength="16.8" fill="#a2a8b4">⏳</text>
-<text x="43.2" y="306" textLength="67.2" fill="#febc38">acme-7ua</text>
-<text x="118.8" y="306" textLength="16.8" fill="#a2a8b4">P2</text>
-<text x="144" y="306" textLength="67.2" fill="#e5e5e7">Document</text>
-<text x="219.6" y="306" textLength="25.2" fill="#e5e5e7">the</text>
-<text x="253.2" y="306" textLength="50.4" fill="#e5e5e7">export</text>
-<text x="312" y="306" textLength="25.2" fill="#e5e5e7">API</text>
-<text x="18" y="326" textLength="16.8" fill="#a2a8b4">⏳</text>
-<text x="43.2" y="326" textLength="67.2" fill="#febc38">acme-1qc</text>
-<text x="118.8" y="326" textLength="16.8" fill="#a2a8b4">P1</text>
-<text x="144" y="326" textLength="42" fill="#e5e5e7">Flaky</text>
-<text x="194.4" y="326" textLength="33.6" fill="#e5e5e7">test</text>
-<text x="236.4" y="326" textLength="16.8" fill="#e5e5e7">in</text>
-<text x="261.6" y="326" textLength="193.2" fill="#e5e5e7">billing/invoice.test.ts</text>
-<text x="18" y="346" textLength="8.4" fill="#8f97a5">…</text>
-<text x="34.8" y="346" textLength="8.4" fill="#8f97a5">1</text>
-<text x="51.6" y="346" textLength="33.6" fill="#8f97a5">more</text>
-<text x="93.6" y="346" textLength="42" fill="#8f97a5">ready</text>
+<text x="26.4" y="266" textLength="8.4" fill="#e1d22a">⟳</text>
+<text x="51.6" y="266" textLength="67.2" fill="#febc38" font-weight="700">acme-9k2</text>
+<text x="127.2" y="266" textLength="16.8" fill="#a2a8b4">P1</text>
+<text x="152.4" y="266" textLength="42" fill="#e5e5e7" font-weight="700">Retry</text>
+<text x="202.8" y="266" textLength="50.4" fill="#e5e5e7" font-weight="700">failed</text>
+<text x="261.6" y="266" textLength="58.8" fill="#e5e5e7" font-weight="700">webhook</text>
+<text x="328.8" y="266" textLength="84" fill="#e5e5e7" font-weight="700">deliveries</text>
+<text x="421.2" y="266" textLength="58.8" fill="#8f97a5">claimed</text>
+<text x="26.4" y="286" textLength="16.8" fill="#a2a8b4">⏳</text>
+<text x="51.6" y="286" textLength="67.2" fill="#febc38">acme-3fd</text>
+<text x="127.2" y="286" textLength="16.8" fill="#a2a8b4">P0</text>
+<text x="152.4" y="286" textLength="84" fill="#e5e5e7">Rate-limit</text>
+<text x="244.8" y="286" textLength="25.2" fill="#e5e5e7">the</text>
+<text x="278.4" y="286" textLength="50.4" fill="#e5e5e7">public</text>
+<text x="337.2" y="286" textLength="50.4" fill="#e5e5e7">search</text>
+<text x="396" y="286" textLength="67.2" fill="#e5e5e7">endpoint</text>
+<text x="26.4" y="306" textLength="16.8" fill="#a2a8b4">⏳</text>
+<text x="51.6" y="306" textLength="67.2" fill="#febc38">acme-7ua</text>
+<text x="127.2" y="306" textLength="16.8" fill="#a2a8b4">P2</text>
+<text x="152.4" y="306" textLength="67.2" fill="#e5e5e7">Document</text>
+<text x="228" y="306" textLength="25.2" fill="#e5e5e7">the</text>
+<text x="261.6" y="306" textLength="50.4" fill="#e5e5e7">export</text>
+<text x="320.4" y="306" textLength="25.2" fill="#e5e5e7">API</text>
+<text x="26.4" y="326" textLength="16.8" fill="#a2a8b4">⏳</text>
+<text x="51.6" y="326" textLength="67.2" fill="#febc38">acme-1qc</text>
+<text x="127.2" y="326" textLength="16.8" fill="#a2a8b4">P1</text>
+<text x="152.4" y="326" textLength="42" fill="#e5e5e7">Flaky</text>
+<text x="202.8" y="326" textLength="33.6" fill="#e5e5e7">test</text>
+<text x="244.8" y="326" textLength="16.8" fill="#e5e5e7">in</text>
+<text x="270" y="326" textLength="193.2" fill="#e5e5e7">billing/invoice.test.ts</text>
+<text x="26.4" y="346" textLength="8.4" fill="#8f97a5">…</text>
+<text x="43.2" y="346" textLength="8.4" fill="#8f97a5">1</text>
+<text x="60" y="346" textLength="33.6" fill="#8f97a5">more</text>
+<text x="102" y="346" textLength="42" fill="#8f97a5">ready</text>
 </g>
 <rect x="0.5" y="0.5" width="808" height="369" rx="10" fill="none" stroke="#3d424a"/>
 </svg>
