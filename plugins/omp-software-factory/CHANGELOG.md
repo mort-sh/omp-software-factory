@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.2 - 2026-12-12
+
 - The widget now stays the last one below the prompt when omp-worktrunk-extension's widget is shown there too, including after re-enabling the factory extension. Its rows sit one cell in so the two widgets line up.
 
 ## 0.4.1 - 2026-12-12
