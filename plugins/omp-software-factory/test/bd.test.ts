@@ -121,6 +121,33 @@ describe("a checked-in .beads/ without its database (fresh clone)", () => {
 		fs.writeFileSync(path.join(beads, "config.yaml"), "issue-prefix: omp-software-factory\n");
 		expect(declaredPrefix(beads)).toBe("omp-software-factory");
 	});
+	test("a database that goes missing mid-session is restored by the next refresh, not reported", async () => {
+		const log = path.join(dir, "log");
+		const bd = nodb(log);
+		expect(await bd.detect()).toBe("ready");
+		bd.takeRepair();
+		fs.rmSync(path.join(dir, ".db"));
+		const snapshot = await bd.refresh();
+		expect(snapshot.stale).toBe(false);
+		expect(bd.health).toBe("ready");
+		expect(bd.lastError).toBeUndefined();
+		expect(bd.takeRepair()).toStartWith("the Beads database was missing");
+		expect(logged(log).filter(l => l.startsWith("bootstrap"))).toHaveLength(2);
+	});
+	test("concurrent detects share one bootstrap and all come up ready", async () => {
+		const log = path.join(dir, "log");
+		const bd = nodb(log);
+		expect(await Promise.all([bd.detect(), bd.detect(), bd.refresh().then(() => bd.detect())])).toEqual(["ready", "ready", "ready"]);
+		expect(logged(log).filter(l => l.startsWith("bootstrap"))).toHaveLength(1);
+	});
+	test("a failed bootstrap is retried once the wait is over, and bd's raw error is never shown", async () => {
+		fs.writeFileSync(path.join(dir, "bootstrap_error"), "");
+		const bd = new BdAdapter(spawnExec({ FAKE_BD_MODE: "nodb", FAKE_BD_DIR: dir }), dir, { bin: FAKE_BD, env: {}, repairRetryMs: 0 });
+		expect(await bd.detect()).toBe("error");
+		expect(bd.lastError).not.toContain("no beads database found");
+		fs.rmSync(path.join(dir, "bootstrap_error"));
+		expect(await bd.detect()).toBe("ready");
+	});
 	test("other bd failures never trigger bootstrap", async () => {
 		const log = path.join(dir, "log");
 		const bd = new BdAdapter(spawnExec({ FAKE_BD_MODE: "fail", FAKE_BD_DIR: dir, FAKE_BD_LOG: log }), dir, { bin: FAKE_BD, env: {} });

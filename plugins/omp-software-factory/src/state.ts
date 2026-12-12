@@ -477,6 +477,7 @@ export class Factory {
 			// bd failures degrade to a stale snapshot; nothing to do here.
 		}
 		this.updateUi();
+		this.announceRepair();
 	}
 
 	/** The host dropped every widget (new session, resume, fork): show status and widget again on the next update. */

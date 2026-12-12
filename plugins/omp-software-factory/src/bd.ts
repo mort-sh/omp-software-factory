@@ -178,6 +178,8 @@ export interface BdAdapterOptions {
 	env?: Record<string, string | undefined>;
 	/** Waits before each retry while bd reports its workspace busy (right after `bd init`, during maintenance). */
 	busyRetryMs?: readonly number[];
+	/** Wait after a failed automatic `bd bootstrap` before trying again. */
+	repairRetryMs?: number;
 }
 
 /** One way to install bd, tried in this order by `BdAdapter.install()` and offered by `/factory setup`. */
@@ -238,6 +240,8 @@ const BUSY_RETRY_MS: readonly number[] = [250, 500, 1000, 2000];
 /** `.beads/` is checked in but its database is not (a fresh clone, a new machine): `bd bootstrap` restores it. */
 const NO_DATABASE_RE = /no beads database found/i;
 const BOOTSTRAP_TIMEOUT_MS = 60_000;
+/** After a failed `bd bootstrap`, the next automatic attempt waits this long (one refresh interval). */
+const REPAIR_RETRY_MS = 60_000;
 const REASON_MAX = 120;
 
 /** A bd failure as one short line for people: bd's own messages can span lines and carry lock details. */
@@ -267,8 +271,11 @@ export class BdAdapter {
 	#cwd: string;
 	#refreshing: Promise<Snapshot> | undefined;
 	#generation = 0;
-	/** `.beads` directories already bootstrapped (or tried): at most one automatic attempt each. */
-	readonly #bootstrapped = new Set<string>();
+	readonly #repairRetryMs: number;
+	/** The `bd bootstrap` in flight: every caller that finds the database missing waits for this one. */
+	#repairing: Promise<string | undefined> | undefined;
+	/** Per `.beads` directory, the last failed bootstrap: when, and why. Cleared by a success. */
+	readonly #repairFailures = new Map<string, { at: number; reason: string }>();
 
 	constructor(exec: ExecLike, cwd: string, options: BdAdapterOptions = {}) {
 		this.#exec = exec;
@@ -278,6 +285,7 @@ export class BdAdapter {
 		this.#timeout = options.timeoutMs ?? 5000;
 		this.#env = options.env ?? process.env;
 		this.#busyRetry = options.busyRetryMs ?? BUSY_RETRY_MS;
+		this.#repairRetryMs = options.repairRetryMs ?? REPAIR_RETRY_MS;
 	}
 
 	get cwd(): string {
@@ -364,8 +372,7 @@ export class BdAdapter {
 		const parsed = parseJson(probe.stdout);
 		this.version = parsed.ok && isRecord(parsed.data) && typeof parsed.data.version === "string" ? parsed.data.version : undefined;
 		if (!this.beadsDir) return this.#setHealth("no-database");
-		let snapshot = await this.refresh();
-		if (snapshot.stale && (await this.#repair())) snapshot = await this.refresh();
+		const snapshot = await this.refresh();
 		return this.#setHealth(snapshot.stale ? "error" : "ready");
 	}
 
@@ -428,19 +435,31 @@ export class BdAdapter {
 	}
 
 	/**
-	 * A checked-in `.beads/` without a database: run the non-destructive `bd bootstrap`
-	 * (clone from the Dolt remote, restore a backup, import issues.jsonl, or create a fresh one).
-	 * Once per `.beads` directory; true when it succeeded.
+	 * bd found no database for a project that has a `.beads/` directory: set one up with the non-destructive
+	 * `bd bootstrap` (clone from the Dolt remote, restore a backup, import issues.jsonl, or create a fresh one).
+	 * Concurrent callers share one run; after a failure the next attempt waits `repairRetryMs`.
+	 * Undefined when the database is there now, else why it is not (never bd's raw "no beads database found").
 	 */
-	async #repair(): Promise<boolean> {
-		const dir = this.beadsDir;
-		if (!dir || !NO_DATABASE_RE.test(this.lastError ?? "") || this.#bootstrapped.has(dir)) return false;
-		this.#bootstrapped.add(dir);
+	#repair(): Promise<string | undefined> {
+		this.#repairing ??= this.#doRepair().finally(() => {
+			this.#repairing = undefined;
+		});
+		return this.#repairing;
+	}
+
+	async #doRepair(): Promise<string | undefined> {
+		const dir = findBeadsDir(this.#cwd, this.#env);
+		if (!dir) return "no .beads directory here; run /factory setup";
+		this.beadsDir = dir;
+		const failed = this.#repairFailures.get(dir);
+		if (failed && Date.now() - failed.at < this.#repairRetryMs) return failed.reason;
 		const result = await this.run(["bootstrap", "--yes"], BOOTSTRAP_TIMEOUT_MS);
 		if (!result.ok) {
-			this.lastError = `bd bootstrap failed: ${result.reason}`;
-			return false;
+			const reason = `bd bootstrap failed: ${result.reason}`;
+			this.#repairFailures.set(dir, { at: Date.now(), reason });
+			return reason;
 		}
+		this.#repairFailures.delete(dir);
 		const reason = isRecord(result.data) && typeof result.data.reason === "string" ? shortReason(result.data.reason) : undefined;
 		this.repaired = `the Beads database was missing, so factory ran bd bootstrap${reason ? ` (${reason})` : ""}.`;
 		// A fresh database takes its prefix from the database name (`my_project-…`); keep the one the project declares.
@@ -456,7 +475,7 @@ export class BdAdapter {
 			}
 			this.repaired += failure ? ` Could not set the issue prefix to ${prefix}: ${failure}.` : ` Issue prefix: ${prefix}.`;
 		}
-		return true;
+		return undefined;
 	}
 
 	#setHealth(health: BdHealth): BdHealth {
@@ -480,12 +499,19 @@ export class BdAdapter {
 		const startedAt = Date.now();
 		const generation = this.#generation;
 		// Sequential on purpose: embedded-mode bd is single-writer and dislikes concurrent opens.
-		const ready = await this.run(["ready", "--limit", "50"]);
+		let ready = await this.run(["ready", "--limit", "50"]);
+		// Whichever path notices a missing database (session start, the refresh timer, a bd command) repairs it.
+		let repairFailure: string | undefined;
+		if (!ready.ok && NO_DATABASE_RE.test(ready.reason)) {
+			repairFailure = await this.#repair();
+			if (repairFailure === undefined) ready = await this.run(["ready", "--limit", "50"]);
+			if (!ready.ok && NO_DATABASE_RE.test(ready.reason)) repairFailure ??= `bd bootstrap ran, but bd still finds no database for ${this.beadsDir ?? this.#cwd}`;
+		}
 		const inProgress = ready.ok ? await this.run(["list", "--status", "in_progress", "--limit", "0"]) : ready;
 		const blocked = inProgress.ok ? await this.run(["blocked"]) : inProgress;
 		if (generation !== this.#generation) return this.snapshot;
 		if (!ready.ok || !inProgress.ok) {
-			this.lastError = !ready.ok ? ready.reason : !inProgress.ok ? inProgress.reason : undefined;
+			this.lastError = !ready.ok ? (repairFailure ?? ready.reason) : !inProgress.ok ? inProgress.reason : undefined;
 			this.snapshot = { ...this.snapshot, stale: true };
 			if (this.health === "ready") this.health = "error";
 			return this.snapshot;

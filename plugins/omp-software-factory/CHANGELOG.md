@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A project with a `.beads/` directory no longer shows `bd not responding · Error: no beads database found`. The missing database is now set up with `bd bootstrap` whenever the factory notices it (session start, the minute refresh, a bd command, `/factory status`), not only at session start and not only once. Sessions that notice it together share one bootstrap, a failed bootstrap is retried a minute later, and its reason is shown instead of bd's message.
+
 ## 0.4.0 - 2026-12-11
 
 - In a project with a `.beads/` directory, bd needs no setup by hand. If bd is not installed, the factory installs it in the background (Homebrew, then npm, then Go), shows `factory: installing bd…` meanwhile and says when it is done; if every installer fails it names why and the command to run.
