@@ -267,6 +267,7 @@ export class Factory {
 	#lastStatus: string | undefined;
 	/** Plain lines of the widget on screen; `undefined` while none is shown. */
 	#lastWidget: string | undefined;
+	#pendingWidgetPlacement: symbol | undefined;
 	readonly #widget: WidgetMount | undefined;
 	ctx: ExtensionContext | undefined;
 
@@ -490,6 +491,7 @@ export class Factory {
 	forgetUi(): void {
 		this.#lastStatus = undefined;
 		this.#lastWidget = undefined;
+		this.#pendingWidgetPlacement = undefined;
 	}
 
 	widgetView(): WidgetView {
@@ -530,12 +532,13 @@ export class Factory {
 			const shown = this.#lastWidget !== undefined;
 			this.#lastWidget = key;
 			if (!view || !lines) {
+				this.#pendingWidgetPlacement = undefined;
 				ctx.ui.setWidget(STATUS_KEY, undefined);
 			} else if (ctx.mode !== "tui") {
 				ctx.ui.setWidget(STATUS_KEY, lines, WIDGET_OPTIONS);
 			} else if (this.#widget) {
 				this.#widget.update(view);
-				if (!shown) ctx.ui.setWidget(STATUS_KEY, this.#widget.factory, WIDGET_OPTIONS);
+				if (!shown) ctx.ui.setWidget(STATUS_KEY, () => this.#mountWidget(), WIDGET_OPTIONS);
 			}
 		} catch {
 			// UI is decorative; never let it break a handler.
@@ -552,9 +555,30 @@ export class Factory {
 		const { key, placement } = (placed ?? {}) as { key?: unknown; placement?: unknown };
 		if (placement !== WIDGET_OPTIONS.placement || key === STATUS_KEY) return;
 		if (!ctx?.hasUI || ctx.mode !== "tui" || !this.#widget || this.#lastWidget === undefined) return;
+		const request = Symbol();
+		this.#pendingWidgetPlacement = request;
+		this.#placeWidgetLast(ctx, request);
+	}
+
+	#mountWidget(applied?: symbol) {
+		const pending = this.#pendingWidgetPlacement;
+		if (pending && pending === applied) {
+			this.#pendingWidgetPlacement = undefined;
+		} else if (pending) {
+			// omp ignores widget writes while the extension is disabled. The old widget remounts on re-enable;
+			// retry after that render. Only a mount of the replacement acknowledges this placement request.
+			queueMicrotask(() => {
+				const ctx = this.ctx;
+				if (ctx && this.#pendingWidgetPlacement === pending) this.#placeWidgetLast(ctx, pending);
+			});
+		}
+		return this.#widget?.factory();
+	}
+
+	#placeWidgetLast(ctx: ExtensionContext, request: symbol): void {
 		try {
 			ctx.ui.setWidget(STATUS_KEY, undefined);
-			ctx.ui.setWidget(STATUS_KEY, this.#widget.factory, WIDGET_OPTIONS);
+			ctx.ui.setWidget(STATUS_KEY, () => this.#mountWidget(request), WIDGET_OPTIONS);
 		} catch {
 			// UI is decorative; never let it break a handler.
 		}

@@ -478,6 +478,31 @@ describe("widget lifecycle", () => {
 		expect(h.widgets.at(-1)?.content).toBeUndefined();
 		expect(h.widgets).toHaveLength(4);
 	});
+	test("remains last when a widget arrives while Factory is disabled", async () => {
+		writeJson(dir, "ready.json", [bead("fk-1")]);
+		const h = host({ widget: true });
+		const mounted = new Map<string, () => unknown>();
+		let disabled = false;
+		h.ctx.ui.setWidget = (key: string, content: (() => unknown) | undefined) => {
+			if (disabled) return;
+			if (content) mounted.set(key, content);
+			else mounted.delete(key);
+		};
+		await h.fire("session_start");
+		mounted.get("software-factory")?.();
+
+		// First reorder successfully, so the retained widget is itself a replacement.
+		h.emit("widget:placed", { key: "other", placement: "belowEditor" });
+		mounted.get("software-factory")?.();
+		disabled = true;
+		mounted.set("worktrunk-tree", () => "worktrees");
+		h.emit("widget:placed", { key: "worktrunk-tree", placement: "belowEditor" });
+		disabled = false;
+		mounted.get("software-factory")?.();
+		await Promise.resolve();
+
+		expect([...mounted.keys()]).toEqual(["worktrunk-tree", "software-factory"]);
+	});
 	test("RPC gets plain lines", async () => {
 		writeJson(dir, "ready.json", [bead("fk-1")]);
 		const rpc = host({ widget: true, mode: "rpc" });
