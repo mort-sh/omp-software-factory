@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The factory now gives `bd` up to 15 seconds per command by default (instead of 5), so integration runs on newer omp builds are less likely to report `bd timed out` during startup checks.
+
 ## 0.4.3 - 2026-12-12
 
 - The factory repository no longer ships Claude, Codex, or Cursor setup files. Beads setup keeps agent skills in `.agents/` and does not generate editor-specific folders.

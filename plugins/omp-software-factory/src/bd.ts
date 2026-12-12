@@ -282,7 +282,7 @@ export class BdAdapter {
 		this.#cwd = cwd;
 		this.#bin = options.bin ?? "bd";
 		this.#searchFallbacks = options.bin === undefined;
-		this.#timeout = options.timeoutMs ?? 5000;
+		this.#timeout = options.timeoutMs ?? 15_000;
 		this.#env = options.env ?? process.env;
 		this.#busyRetry = options.busyRetryMs ?? BUSY_RETRY_MS;
 		this.#repairRetryMs = options.repairRetryMs ?? REPAIR_RETRY_MS;

@@ -45,10 +45,11 @@ jobs:
             fi
           }
           check "The pull request title" "$TITLE"
-          while IFS= read -r subject; do
+          while IFS=$'\t' read -r sha subject; do
             case "$subject" in 'Revert "'*) continue ;; esac
+            if [ "$subject" = "Initial plan" ] && git diff-tree --quiet "$sha^" "$sha"; then continue; fi
             check "Commit subject" "$subject"
-          done < <(git log --no-merges --format=%s "$BASE..$HEAD")
+          done < <(git log --no-merges --format='%H%x09%s' "$BASE..$HEAD")
           exit "$bad"
 
   gate:
