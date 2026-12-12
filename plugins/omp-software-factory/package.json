@@ -1,6 +1,6 @@
 {
 	"name": "omp-software-factory",
-	"version": "0.4.0",
+	"version": "0.4.1",
 	"description": "Oh My Pi extension that makes Beads (bd) the backbone of every session: claim before you edit, close when done.",
 	"type": "module",
 	"license": "MIT",
