@@ -231,6 +231,12 @@ export interface FactoryOptions {
 
 const WIDGET_OPTIONS = { placement: "belowEditor" } as const;
 
+/**
+ * `pi.events` channel on which an extension says it added a widget above or below the prompt, with
+ * `{ key, placement }` (omp-worktrunk-extension emits it).
+ */
+export const WIDGET_PLACED_CHANNEL = "widget:placed";
+
 /** How long `/factory run` lets a script run before stopping it. */
 export const SCRIPT_TIMEOUT_MS = 10 * 60_000;
 
@@ -261,6 +267,7 @@ export class Factory {
 	#lastStatus: string | undefined;
 	/** Plain lines of the widget on screen; `undefined` while none is shown. */
 	#lastWidget: string | undefined;
+	#pendingWidgetPlacement: symbol | undefined;
 	readonly #widget: WidgetMount | undefined;
 	ctx: ExtensionContext | undefined;
 
@@ -484,6 +491,7 @@ export class Factory {
 	forgetUi(): void {
 		this.#lastStatus = undefined;
 		this.#lastWidget = undefined;
+		this.#pendingWidgetPlacement = undefined;
 	}
 
 	widgetView(): WidgetView {
@@ -524,13 +532,53 @@ export class Factory {
 			const shown = this.#lastWidget !== undefined;
 			this.#lastWidget = key;
 			if (!view || !lines) {
+				this.#pendingWidgetPlacement = undefined;
 				ctx.ui.setWidget(STATUS_KEY, undefined);
 			} else if (ctx.mode !== "tui") {
 				ctx.ui.setWidget(STATUS_KEY, lines, WIDGET_OPTIONS);
 			} else if (this.#widget) {
 				this.#widget.update(view);
-				if (!shown) ctx.ui.setWidget(STATUS_KEY, this.#widget.factory, WIDGET_OPTIONS);
+				if (!shown) ctx.ui.setWidget(STATUS_KEY, () => this.#mountWidget(), WIDGET_OPTIONS);
 			}
+		} catch {
+			// UI is decorative; never let it break a handler.
+		}
+	}
+
+	/**
+	 * Keeps the TUI widget the last one below the prompt. The host stacks the widgets of one placement in the order
+	 * they were first set and cannot reorder them, so when another extension says (on `WIDGET_PLACED_CHANNEL`) that
+	 * it added one there, ours is taken out and set again, which puts it at the end.
+	 */
+	onWidgetPlaced(placed: unknown): void {
+		const ctx = this.ctx;
+		const { key, placement } = (placed ?? {}) as { key?: unknown; placement?: unknown };
+		if (placement !== WIDGET_OPTIONS.placement || key === STATUS_KEY) return;
+		if (!ctx?.hasUI || ctx.mode !== "tui" || !this.#widget || this.#lastWidget === undefined) return;
+		const request = Symbol();
+		this.#pendingWidgetPlacement = request;
+		this.#placeWidgetLast(ctx, request);
+	}
+
+	#mountWidget(applied?: symbol) {
+		const pending = this.#pendingWidgetPlacement;
+		if (pending && pending === applied) {
+			this.#pendingWidgetPlacement = undefined;
+		} else if (pending) {
+			// omp ignores widget writes while the extension is disabled. The old widget remounts on re-enable;
+			// retry after that render. Only a mount of the replacement acknowledges this placement request.
+			queueMicrotask(() => {
+				const ctx = this.ctx;
+				if (ctx && this.#pendingWidgetPlacement === pending) this.#placeWidgetLast(ctx, pending);
+			});
+		}
+		return this.#widget?.factory();
+	}
+
+	#placeWidgetLast(ctx: ExtensionContext, request: symbol): void {
+		try {
+			ctx.ui.setWidget(STATUS_KEY, undefined);
+			ctx.ui.setWidget(STATUS_KEY, () => this.#mountWidget(request), WIDGET_OPTIONS);
 		} catch {
 			// UI is decorative; never let it break a handler.
 		}

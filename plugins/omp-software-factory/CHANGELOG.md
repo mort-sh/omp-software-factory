@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The widget now stays the last one below the prompt when omp-worktrunk-extension's widget is shown there too, including after re-enabling the factory extension. Its rows sit one cell in so the two widgets line up.
+
 ## 0.4.1 - 2026-12-12
 
 - A project with a `.beads/` directory no longer shows `bd not responding · Error: no beads database found`. The missing database is now set up with `bd bootstrap` whenever the factory notices it (session start, the minute refresh, a bd command, `/factory status`), not only at session start and not only once. Sessions that notice it together share one bootstrap, a failed bootstrap is retried a minute later, and its reason is shown instead of bd's message.

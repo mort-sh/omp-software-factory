@@ -11,6 +11,7 @@ import {
 	once,
 	rebuildClaims,
 	reconcileBdCommand,
+	WIDGET_PLACED_CHANNEL,
 } from "./state.ts";
 import { SETUP_NOTICE } from "./ui.ts";
 
@@ -126,6 +127,7 @@ export function registerHooks(pi: ExtensionAPI, factory: Factory): void {
 	pi.on("session_switch", async (_event, ctx) => onSession(ctx, true));
 	pi.on("session_branch", async (_event, ctx) => onSession(ctx, false));
 	pi.on("session_tree", async (_event, ctx) => onSession(ctx, false));
+	pi.events.on(WIDGET_PLACED_CHANNEL, placed => factory.onWidgetPlaced(placed));
 	pi.on("session_shutdown", () => {
 		if (!factory.isSubagent && factory.sessionId) dropMainSession(factory.projectKey, factory.sessionId);
 		// Shutdown clears managed timers; a later session in this process starts the refresh again.

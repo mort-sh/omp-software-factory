@@ -121,7 +121,10 @@ export interface WidgetMount {
 	update(view: WidgetView): void;
 }
 
-/** Titled rule, then one row per claimed and top ready bead, or an explicit empty row. */
+/**
+ * Titled rule, then one row per claimed and top ready bead, or an explicit empty row. Rows sit one cell in, as the
+ * host draws line widgets, so they line up with the rows of other widgets stacked above.
+ */
 export function widgetNode(view: Accessor<WidgetView | undefined>): JSXNode {
 	const content = computed(() => {
 		const current = view();
@@ -130,7 +133,7 @@ export function widgetNode(view: Accessor<WidgetView | undefined>): JSXNode {
 	return (
 		<col>
 			<rule label={() => content()?.header ?? []} />
-			<Index each={() => content()?.rows ?? []}>{row => line(row)}</Index>
+			<Index each={() => content()?.rows ?? []}>{row => line(() => [{ t: " " }, ...row()])}</Index>
 		</col>
 	);
 }
