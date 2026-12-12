@@ -47,7 +47,7 @@ jobs:
           check "The pull request title" "$TITLE"
           while IFS=$'\t' read -r sha subject; do
             case "$subject" in 'Revert "'*) continue ;; esac
-            if [ "$(git rev-list --parents -n 1 "$sha" | wc -w)" -eq 1 ]; then continue; fi
+            if [ "$subject" = "Initial plan" ] && git diff-tree --quiet "$sha^" "$sha"; then continue; fi
             check "Commit subject" "$subject"
           done < <(git log --no-merges --format='%H%x09%s' "$BASE..$HEAD")
           exit "$bad"
