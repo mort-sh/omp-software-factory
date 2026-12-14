@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- In a project without Beads the factory now shows one small hint, `run /factory setup for beads software-factory`, in the status line. The widget box and the "Beads is not set up" warning at session start are gone.
+
 ## 0.6.2 - 2026-12-14
 
 - A project that keeps bd's JSONL export in git (`export.auto`) now gets every write in the sync commit: bd's own export waits 60 seconds between writes, so the commit could miss the latest beads. The sync now runs `bd export` first.

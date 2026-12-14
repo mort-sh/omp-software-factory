@@ -16,7 +16,7 @@
 An omp extension that pulls work from a Beads dependency graph, requires a claim before files are touched, asks for a
 close or handoff when the agent stops, and carries that state through compaction, `/branch` and resume. It does not
 replace `bd`, keeps no task list of its own, and never bricks a session: until `bd` is installed and the project has a
-`.beads/` database it asks you to run `/factory setup` and enforces nothing; if `bd` errors or hangs, it shows one notice
+`.beads/` database it shows one hint to run `/factory setup` and enforces nothing; if `bd` errors or hangs, it shows one notice
 and stops enforcing.
 
 | Piece | What it does |
@@ -80,13 +80,13 @@ glyphs below are the unicode preset and come from your symbol preset; the separa
 | Healthy, with claims. | `✓ factory: strict · ⟳ bd-1 · 3 ready` (three or more claims show as `bd-1 +2`). |
 | `strict`, nothing claimed. | `✓ factory: strict · ▲ no claim · 3 ready` |
 | Level `off`. | `⦸ factory: off` |
-| `bd` not on `PATH`, or no Beads database. | `▲ factory: setup required · run /factory setup` |
+| `bd` not on `PATH`, or no Beads database. | `run /factory setup for beads software-factory` (the widget is hidden). |
 | `bd` failing or hanging. | `✘ factory: bd error` |
 | `bd` healthy, but the last automatic sync failed. | `▲ factory: sync failed` |
 
 The widget is on by default (`"widget": false` hides it). It shows below the editor while the level is not `off` and `bd` is
-healthy; while setup is required it shows `software factory · setup required` and `run /factory setup` instead.
-It is a rounded box like omp's own cards, drawn in the warning color while setup is required or the data is stale. It
+healthy; while setup is required it is hidden and the status line's one-line hint stands in for it.
+It is a rounded box like omp's own cards, drawn in the warning color while the data is stale. It
 stays the last block below the prompt: widgets other extensions put there in the same session (omp-worktrunk-extension's
 worktree list, a status line drawn as a widget) sit above it, whether or not they announce themselves.
 Its top edge reads `software factory · <level> · N claimed · N ready · M blocked`, with `M blocked` only when `M` is
@@ -204,9 +204,9 @@ needed.
 Right after `bd init`, bd can hold its workspace lock for a moment; the extension waits and retries (bounded) instead of
 reporting it, and if bd is still busy it says so in one line.
 
-While setup is required, the status line reads `factory: setup required · run /factory setup`, you get one notice per
-project at session start (none in subagents or at level `off`), the agent is told once to ask you for
-`/factory setup`, and the `factory_*` tools refuse with the same pointer. Nothing is gated or nudged.
+While setup is required, the widget is hidden and the status line shows only `run /factory setup for beads
+software-factory`; no notice pops up. The agent is told once to ask you for `/factory setup`, and the `factory_*` tools
+refuse with the same pointer. Nothing is gated or nudged.
 
 ### Settings
 
@@ -396,7 +396,7 @@ Embedded-mode `bd` is single-writer. For heavy parallel fan-out, initialize Bead
 
 | Symptom | Cause and fix |
 |---|---|
-| Status shows `factory: setup required · run /factory setup`. | `bd` is not on `PATH`, or the project has no `.beads/`. Run `/factory setup`; it shows how to install Beads and runs `bd init`. |
+| Status shows `run /factory setup for beads software-factory`. | `bd` is not on `PATH`, or the project has no `.beads/`. Run `/factory setup`; it shows how to install Beads and runs `bd init`. |
 | Status shows `factory: bd error`. | `bd` is failing or hanging. Run `/factory status` to see the last error, or `/factory debug on` to have it pop up. Enforcement is paused meanwhile. |
 | Nothing happens after install. | Fully restart omp. |
 | Edit blocked in `strict`. | Claim a bead (`bd update <id> --claim` or `factory_claim`), or press `alt+shift+s` to change level. |

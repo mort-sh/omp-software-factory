@@ -550,7 +550,6 @@ export class Factory {
 
 	widgetView(): WidgetView {
 		const snap = this.bd.snapshot;
-		if (this.setupRequired) return { level: this.level, claimed: [], ready: [], blockedCount: 0, stale: false, setupRequired: true };
 		const known = new Map(snap.inProgress.map(b => [b.id, b]));
 		return {
 			level: this.level,
@@ -573,7 +572,8 @@ export class Factory {
 			// omp-lint-ignore TP006 -- pi-tui 19 themes carry glyphs in `symbols`.
 			const symbols = ctx.ui.theme.symbols;
 			const glyphs: Glyphs = key => symbols.symbol(key);
-			const shows = this.config.effective.widget && this.level !== "off" && (this.active || this.setupRequired);
+			// While setup is required the status line's one-line hint is all the factory shows.
+			const shows = this.config.effective.widget && this.level !== "off" && this.active;
 			const syncFailed = this.syncProblem !== undefined;
 			// The TUI widget already shows level, claims and the queue: the status row under the prompt is kept for
 			// problems only, so the status line stays right under the prompt.

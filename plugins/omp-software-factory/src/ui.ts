@@ -61,6 +61,8 @@ export function mark(glyphs: Glyphs, key: string, style: string): Span[] {
 /** The one state for "no bd on PATH" and "no Beads database here", and what fixes it. */
 export const SETUP_REQUIRED = "setup required";
 export const SETUP_HINT = "run /factory setup";
+/** The status line's only content while setup is required: no widget, no notice, just this hint. */
+export const SETUP_STATUS = "run /factory setup for beads software-factory";
 
 /** Glyph and style of a status: success, warning, error, info, running, pending, disabled. */
 export const TONE_MARK: Readonly<Record<string, readonly [key: string, style: string]>> = {
@@ -115,7 +117,7 @@ export function statusText(
 		return glyph ? `${glyph} ${text}` : text;
 	};
 	if (level === "off") return tag("status.disabled", "factory: off");
-	if (needsSetup(health)) return tag("status.warning", `factory: ${SETUP_REQUIRED}${sep(glyphs)}${SETUP_HINT}`);
+	if (needsSetup(health)) return SETUP_STATUS;
 	if (health === "error") return tag("status.error", "factory: bd error");
 	if (health === "installing") return tag("status.running", "factory: installing bd…");
 	if (syncFailed) return tag("status.warning", "factory: sync failed");
@@ -142,14 +144,12 @@ export interface WidgetView {
 	ready: readonly Bead[];
 	blockedCount: number;
 	stale: boolean;
-	/** Beads is not set up here: the widget says so instead of listing beads. */
-	setupRequired?: boolean;
 }
 
 export interface WidgetContent {
 	header: Row;
 	rows: Row[];
-	/** The box's border tone when something needs the user (setup required, stale data). */
+	/** The box's border tone when the data is stale. */
 	tone?: "warning";
 }
 
@@ -172,13 +172,6 @@ function beadRow(glyph: Span[], id: string, idWidth: number, bead: Bead | undefi
 export function widgetContent(view: WidgetView, glyphs: Glyphs = noGlyphs, measure: Measure = codePoints): WidgetContent {
 	const dot = sep(glyphs);
 	const title: Span = { t: "software factory", s: "accent strong" };
-	if (view.setupRequired) {
-		return {
-			header: [title, { t: `${dot}${SETUP_REQUIRED}`, s: "warning" }],
-			rows: [[...mark(glyphs, "status.warning", "warning"), { t: SETUP_HINT }, { t: " to track work with Beads here", s: "dim" }]],
-			tone: "warning",
-		};
-	}
 	const claimedIds = new Set(view.claimed.map(c => c.id));
 	const ready = view.ready.filter(b => !claimedIds.has(b.id));
 	const shown = ready.slice(0, WIDGET_READY_LIMIT);
@@ -288,8 +281,6 @@ export function statusReport(input: ReportInput): string {
 // /factory output: cards in the TUI transcript, the same rows as plain text elsewhere
 // ---------------------------------------------------------------------------
 
-/** Shown once per project per process at session start while setup is required. */
-export const SETUP_NOTICE = "factory: Beads is not set up in this project. Run /factory setup to set it up.";
 export const INSTALL_HINT = "Install Beads with `brew install beads` or `npm install -g @beads/bd`";
 
 /** The bd-error popup. Only with `debug` on; otherwise the status line's `bd error` carries it. */

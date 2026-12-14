@@ -141,26 +141,25 @@ describe("session start + injection", () => {
 		h.factory.setLevel("project", "strict");
 		expect((await h.fire("before_agent_start", { reason: "prompt" })).message.content).toContain("[software-factory: strict]");
 	});
-	test("no bd and no database are one state: status names /factory setup, one notice, one agent note, no enforcement", async () => {
+	test("no bd and no database are one state: a one-line status hint, no widget, no notice, one agent note, no enforcement", async () => {
 		fs.rmSync(path.join(dir, ".beads"), { recursive: true });
 		for (const bin of [undefined, path.join(dir, "no-such-bd")]) {
 			resetRegistryForTests();
 			const h = host({ level: "strict", bin });
 			await h.fire("session_start");
 			await h.fire("session_start");
-			expect(h.status.get("software-factory")).toBe("factory: setup required · run /factory setup");
-			expect(h.notes).toEqual(["factory: Beads is not set up in this project. Run /factory setup to set it up."]);
+			expect(h.status.get("software-factory")).toBe("run /factory setup for beads software-factory");
+			expect(h.notes).toEqual([]);
+			expect(h.widgets.every(w => w.content === undefined)).toBe(true);
+			expect(h.views).toEqual([]);
 			expect((await h.fire("before_agent_start", { reason: "prompt" })).message.content).toContain("`/factory setup`");
 			expect(await h.fire("before_agent_start", { reason: "prompt" })).toBeUndefined();
 			expect(await edit(h)).toBeUndefined();
 			expect(await h.fire("session_stop", {})).toBeUndefined();
 		}
 	});
-	test("no setup notice for subagents or at level off", async () => {
+	test("level off says off, not setup", async () => {
 		fs.rmSync(path.join(dir, ".beads"), { recursive: true });
-		const child = host({ kind: "sub", sessionId: "c1" });
-		await child.fire("session_start");
-		expect(child.notes).toEqual([]);
 		const off = host({ level: "off" });
 		await off.fire("session_start");
 		expect(off.notes).toEqual([]);
@@ -702,7 +701,7 @@ describe("/factory setup", () => {
 		const calls: string[] = [];
 		const h = host({ exec: fakeExec(state, calls), mode: "rpc" });
 		await h.fire("session_start");
-		expect(h.status.get("software-factory")).toBe("factory: setup required · run /factory setup");
+		expect(h.status.get("software-factory")).toBe("run /factory setup for beads software-factory");
 		const c = cli(h, [
 			() => {
 				state.installed = true; // installed in another terminal meanwhile

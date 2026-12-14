@@ -45,7 +45,7 @@ describe("statusText", () => {
 	});
 	test("no bd and no database read as one state that names /factory setup; a failing bd reads as an error", () => {
 		for (const health of ["no-binary", "no-database"] as const) {
-			expect(statusText("strict", health, [], 0)).toBe("factory: setup required · run /factory setup");
+			expect(statusText("strict", health, [], 0, u)).toBe("run /factory setup for beads software-factory");
 			expect(statusText("off", health, [], 0)).toBe("factory: off");
 		}
 		expect(statusText("strict", "error", [], 0)).toBe("factory: bd error");
@@ -58,7 +58,6 @@ describe("statusText", () => {
 		expect(statusText("strict", "ready", ["a-1"], 3, u)).toBe(`${OK} factory: strict · ${RUN} a-1 · 3 ready`);
 		expect(statusText("strict", "ready", [], 3, u)).toBe(`${OK} factory: strict · ${WARN} no claim · 3 ready`);
 		expect(statusText("off", "ready", [], 0, u)).toBe(`${OFF} factory: off`);
-		expect(statusText("nudge", "no-database", [], 0, u)).toBe(`${WARN} factory: setup required · run /factory setup`);
 		expect(statusText("nudge", "error", [], 0, u)).toBe(`${ERR} factory: bd error`);
 	});
 	test("the ascii preset swaps glyphs and separator", () => {
@@ -67,9 +66,6 @@ describe("statusText", () => {
 });
 
 describe("widget content", () => {
-	test("setup required: the widget says what to run instead of listing beads", () => {
-		expect(widgetLines(view({ setupRequired: true, ready: [b("p-1")] }))).toEqual(["software factory · setup required", "run /factory setup to track work with Beads here"]);
-	});
 	test("no surface prints bd internals while setup is required", () => {
 		for (const health of ["no-binary", "no-database"] as const) {
 			const input: ReportInput = { level: "nudge", source: "default", project: { path: "/p" }, global: { path: "/g" }, health, version: "1.3.4", claimed: [], readyCount: 0, blockedCount: 0, stale: true };
