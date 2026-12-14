@@ -49,6 +49,10 @@ describe("statusText", () => {
 			expect(statusText("off", health, [], 0)).toBe("factory: off");
 		}
 		expect(statusText("strict", "error", [], 0)).toBe("factory: bd error");
+		expect(statusText("nudge", "ready", ["a-1"], 3, undefined, true)).toBe("factory: sync failed");
+		// bd's own problem outranks a failed sync.
+		expect(statusText("nudge", "error", [], 0, undefined, true)).toBe("factory: bd error");
+		expect(statusText("off", "ready", [], 0, undefined, true)).toBe("factory: off");
 	});
 	test("every state carries the theme glyph that matches its meaning", () => {
 		expect(statusText("strict", "ready", ["a-1"], 3, u)).toBe(`${OK} factory: strict · ${RUN} a-1 · 3 ready`);

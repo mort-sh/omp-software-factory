@@ -27,7 +27,9 @@ import {
 	SETUP_REQUIRED,
 	type SettingDetail,
 	type Span,
+	type SyncSummary,
 	sep,
+	syncText,
 	toneColumn,
 	toneMark,
 } from "./ui.ts";
@@ -86,6 +88,8 @@ export interface PanelData {
 	readyCount: number;
 	blockedCount: number;
 	stale: boolean;
+	/** The automatic Beads sync; absent where there is none to report. */
+	sync?: SyncSummary;
 	settings: readonly SettingInfo[];
 	presets: readonly PresetRow[];
 	scripts: readonly ScriptRow[];
@@ -267,6 +271,14 @@ export function overviewView(data: PanelData, scope: Scope, glyphs: Glyphs = noG
 		? [{ t: `${data.readyCount} ready${dot}${data.blockedCount} blocked` }, ...(data.stale ? [{ t: `${dot}stale`, s: "warning" }] : [])]
 		: [{ t: "after setup", s: "dim" }];
 	const scripts: Span[] = data.scripts.length === 0 ? [{ t: "none", s: "dim" }] : [{ t: `${data.scripts.length}${dot}${plural(checks, "check")}` }];
+	const sync: Span[] | undefined = (() => {
+		const state = data.sync;
+		if (!state) return undefined;
+		if (state.state === "failed") return [...toneMark(glyphs, "error"), { t: "failed", s: "error" }, { t: `${dot}${state.reason}`, s: "muted" }];
+		if (state.state === "ok") return [...toneMark(glyphs, "success"), { t: syncText(state) }];
+		if (state.state === "running") return [...toneMark(glyphs, "running"), { t: syncText(state) }];
+		return [{ t: syncText(state), s: "dim" }];
+	})();
 	return {
 		head: [layerLine(scope, glyphs), blank],
 		body: [
@@ -275,6 +287,7 @@ export function overviewView(data: PanelData, scope: Scope, glyphs: Glyphs = noG
 			...(data.beadsDir ? [line(fact("beads", [{ t: data.beadsDir, s: "dim" }], false, glyphs, measure))] : []),
 			line(fact("claimed", data.claimed.length > 0 ? [...toneMark(glyphs, "running"), { t: data.claimed.join(", "), s: "accent" }] : [{ t: "none", s: "dim" }], false, glyphs, measure)),
 			line(fact("queue", queue, false, glyphs, measure)),
+			...(sync ? [line(fact("sync", sync, false, glyphs, measure))] : []),
 			line(fact("preset", preset ? [{ t: preset.name, s: "accent" }] : [{ t: "none matches", s: "dim" }], false, glyphs, measure)),
 			line(fact("scripts", scripts, false, glyphs, measure)),
 			line(fact("project", [{ t: data.projectPath, s: "dim" }], false, glyphs, measure)),

@@ -99,7 +99,8 @@ function claimSummary(claimed: readonly string[]): string {
 
 /**
  * omp strips styling from status text, so meaning rides on words and glyphs:
- * level, this session's claims (or, in strict mode, that edits are blocked), ready count.
+ * level, this session's claims (or, in strict mode, that edits are blocked), ready count;
+ * a failed Beads sync (`syncFailed`) once bd itself is healthy.
  */
 export function statusText(
 	level: Level,
@@ -107,6 +108,7 @@ export function statusText(
 	claimed: readonly string[],
 	readyCount: number,
 	glyphs: Glyphs = noGlyphs,
+	syncFailed = false,
 ): string {
 	const tag = (key: string, text: string) => {
 		const glyph = glyphs(key);
@@ -116,6 +118,7 @@ export function statusText(
 	if (needsSetup(health)) return tag("status.warning", `factory: ${SETUP_REQUIRED}${sep(glyphs)}${SETUP_HINT}`);
 	if (health === "error") return tag("status.error", "factory: bd error");
 	if (health === "installing") return tag("status.running", "factory: installing bd…");
+	if (syncFailed) return tag("status.warning", "factory: sync failed");
 	const parts = [tag("status.success", `factory: ${level}`)];
 	if (claimed.length > 0) parts.push(tag("status.running", claimSummary(claimed)));
 	else if (level === "strict") parts.push(tag("status.warning", "no claim"));
@@ -146,6 +149,8 @@ export interface WidgetView {
 export interface WidgetContent {
 	header: Row;
 	rows: Row[];
+	/** The box's border tone when something needs the user (setup required, stale data). */
+	tone?: "warning";
 }
 
 /** One bead row: a fixed-width glyph column, the id column, the priority, the title. */
@@ -171,6 +176,7 @@ export function widgetContent(view: WidgetView, glyphs: Glyphs = noGlyphs, measu
 		return {
 			header: [title, { t: `${dot}${SETUP_REQUIRED}`, s: "warning" }],
 			rows: [[...mark(glyphs, "status.warning", "warning"), { t: SETUP_HINT }, { t: " to track work with Beads here", s: "dim" }]],
+			tone: "warning",
 		};
 	}
 	const claimedIds = new Set(view.claimed.map(c => c.id));
@@ -194,7 +200,7 @@ export function widgetContent(view: WidgetView, glyphs: Glyphs = noGlyphs, measu
 	for (const bead of shown) rows.push(beadRow(column(pending, "muted"), bead.id, idWidth, bead, false, measure));
 	if (ready.length > shown.length) rows.push([{ t: `${glyphs("ellipsis") || "…"} ${ready.length - shown.length} more ready`, s: "dim" }]);
 	if (rows.length === 0) rows.push([...mark(glyphs, "status.info", "muted"), { t: "no ready beads", s: "dim" }]);
-	return { header, rows };
+	return view.stale ? { header, rows, tone: "warning" } : { header, rows };
 }
 
 /** The widget as plain lines (RPC clients draw string widgets only). */
@@ -206,6 +212,41 @@ export function widgetLines(view: WidgetView, glyphs: Glyphs = noGlyphs): string
 // ---------------------------------------------------------------------------
 // /factory status as text (modes without the panel)
 // ---------------------------------------------------------------------------
+
+/** What the automatic Beads sync (`bd dolt push`, then the `.beads/` commit) last did, for `/factory status`. */
+export type SyncSummary =
+	| { state: "off"; why: string }
+	| { state: "no-remote" }
+	| { state: "never" }
+	| { state: "running" }
+	| { state: "ok"; agoMs: number; commitWaiting?: boolean }
+	| { state: "failed"; reason: string };
+
+/** `45s` → `just now`, then minutes, hours and days. */
+export function agoText(ms: number): string {
+	const minutes = Math.floor(ms / 60_000);
+	if (minutes < 1) return "just now";
+	if (minutes < 60) return `${minutes}m ago`;
+	const hours = Math.floor(minutes / 60);
+	return hours < 24 ? `${hours}h ago` : `${Math.floor(hours / 24)}d ago`;
+}
+
+export function syncText(sync: SyncSummary): string {
+	switch (sync.state) {
+		case "off":
+			return `off (${sync.why})`;
+		case "no-remote":
+			return "nothing to push to (no Dolt remote or git origin)";
+		case "never":
+			return "never pushed";
+		case "running":
+			return "syncing…";
+		case "ok":
+			return `last pushed ${agoText(sync.agoMs)}${sync.commitWaiting ? " · .beads commit waits for your git push" : ""}`;
+		case "failed":
+			return `failed: ${sync.reason}`;
+	}
+}
 
 export interface ReportInput {
 	level: Level;
@@ -221,6 +262,7 @@ export interface ReportInput {
 	readyCount: number;
 	blockedCount: number;
 	stale: boolean;
+	sync?: SyncSummary;
 }
 
 /** Plain-text report for notifications, RPC and print mode. */
@@ -238,6 +280,7 @@ export function statusReport(input: ReportInput): string {
 		const claimed = input.claimed.length > 0 ? `claimed ${input.claimed.join(", ")}` : "none claimed";
 		lines.push(`  queue    ${claimed} · ${input.readyCount} ready · ${input.blockedCount} blocked${input.stale ? " · stale" : ""}`);
 	}
+	if (input.sync) lines.push(`  sync     ${syncText(input.sync)}`);
 	return lines.join("\n");
 }
 

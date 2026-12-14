@@ -7,6 +7,7 @@ import { BdAdapter, type BdAdapterOptions, type ExecLike, extractJsonDocs, isRec
 import { type LayerChange, type Level, type LoadedConfig, layerPath, loadConfig, type Scope, type Script, writeLayer } from "./config.ts";
 import { bdInvocations } from "./gate.ts";
 import type { WidgetMount } from "./render.tsx";
+import { BeadsSync, type SyncOptions } from "./sync.ts";
 import { type Glyphs, INSTALL_HINT, type ScriptRun, type ShortcutConflictInfo, statusText, type WidgetView, widgetLines } from "./ui.ts";
 
 export const NAMESPACE = "io.github.mort-sh.omp-software-factory";
@@ -187,6 +188,42 @@ export function reconcileBdCommand(command: string, output: string, isError: boo
 	return delta;
 }
 
+/** bd subcommands that only read. `ready --claim` and `doctor --fix` write; see `bdCommandWrites`. */
+const READ_ONLY_BD: ReadonlySet<string> = new Set([
+	"ready", "show", "list", "blocked", "search", "stats", "status", "info", "version", "help", "prime", "count", "query",
+	"where", "onboard", "quickstart", "graph", "orphans", "stale", "lint", "human", "context", "recall", "memories",
+	"children", "doctor",
+]);
+/** Read-only second words of bd command groups. */
+const READ_ONLY_BD_NESTED: Readonly<Record<string, ReadonlySet<string>>> = {
+	dep: new Set(["list", "tree", "cycles"]),
+	label: new Set(["list", "list-all"]),
+	config: new Set(["get", "list", "show"]),
+	// `pull` brings remote data in: nothing of ours to publish. `remote add` changes `.beads/config.yaml`.
+	dolt: new Set(["push", "pull", "status", "show", "test", "start", "stop"]),
+};
+
+/**
+ * Whether a finished bash command may have written Beads data (so it needs syncing). Conservative: anything not
+ * recognizably read-only counts, since a needless sync costs one no-op push.
+ */
+export function bdCommandWrites(command: string): boolean {
+	return bdInvocations(command).some(argv => {
+		const parsed = parseBdArgs(argv);
+		if (!parsed) return false;
+		const { sub, ids, flags } = parsed;
+		if (flags.has("--help") || flags.has("-h") || flags.has("--dry-run")) return false;
+		if (sub === "ready") return flags.has("--claim");
+		if (sub === "doctor") return flags.has("--fix");
+		if (READ_ONLY_BD.has(sub)) return false;
+		const second = ids[0];
+		if (sub === "comments") return second === "add";
+		if (sub === "dolt" && second === "remote") return ids[1] !== undefined && ids[1] !== "list";
+		const nested = READ_ONLY_BD_NESTED[sub];
+		return !(nested && second !== undefined && nested.has(second));
+	});
+}
+
 /** Rebuild the claimed list from a session branch: the last state entry wins. */
 export function rebuildClaims(entries: readonly unknown[]): string[] {
 	for (let i = entries.length - 1; i >= 0; i--) {
@@ -227,9 +264,17 @@ export interface FactoryOptions {
 	widget?: WidgetMount;
 	/** What holds a chord in this omp (`pi.getShortcutConflict`); absent where the host cannot say. */
 	shortcutConflict?: (chord: string) => ShortcutConflictInfo | undefined;
+	/** Timings of the automatic Beads sync (tests shorten them). */
+	sync?: SyncOptions;
 }
 
 const WIDGET_OPTIONS = { placement: "belowEditor" } as const;
+/**
+ * After the widget first appears in a session it is moved to the end again at these delays, so widgets other
+ * extensions set below the prompt in the same session start (a status line drawn as a widget, worktrunk) stay above
+ * it even when they never announce themselves on `WIDGET_PLACED_CHANNEL`.
+ */
+const RESEAT_DELAYS_MS: readonly number[] = [0, 1500];
 
 /**
  * `pi.events` channel on which an extension says it added a widget above or below the prompt, with
@@ -246,6 +291,8 @@ export class Factory {
 	readonly agentDir: string;
 	/** The host's exec (`pi.exec`): bd, scripts and installers all run through it. */
 	readonly exec: ExecLike;
+	/** Pushes Beads data and commits `.beads/` changes in the background (main sessions only). */
+	readonly sync: BeadsSync;
 
 	/** id -> time the claim was recorded (ms). */
 	readonly claimed = new Map<string, number>();
@@ -283,6 +330,12 @@ export class Factory {
 		this.#now = options.now ?? Date.now;
 		this.#widget = options.widget;
 		this.shortcutConflict = options.shortcutConflict;
+		this.sync = new BeadsSync(this, { now: this.#now, ...options.sync });
+	}
+
+	/** Why the last automatic Beads sync failed (short); undefined after a success or while sync is off. */
+	get syncProblem(): string | undefined {
+		return this.sync.problem;
 	}
 
 	readonly shortcutConflict: ((chord: string) => ShortcutConflictInfo | undefined) | undefined;
@@ -520,12 +573,16 @@ export class Factory {
 			// omp-lint-ignore TP006 -- pi-tui 19 themes carry glyphs in `symbols`.
 			const symbols = ctx.ui.theme.symbols;
 			const glyphs: Glyphs = key => symbols.symbol(key);
-			const status = statusText(this.level, this.bd.health, this.claimedIds, this.bd.snapshot.ready.length, glyphs);
+			const shows = this.config.effective.widget && this.level !== "off" && (this.active || this.setupRequired);
+			const syncFailed = this.syncProblem !== undefined;
+			// The TUI widget already shows level, claims and the queue: the status row under the prompt is kept for
+			// problems only, so the status line stays right under the prompt.
+			const quiet = shows && ctx.mode === "tui" && this.#widget !== undefined && this.active && !syncFailed && !(this.level === "strict" && this.claimed.size === 0);
+			const status = quiet ? undefined : statusText(this.level, this.bd.health, this.claimedIds, this.bd.snapshot.ready.length, glyphs, syncFailed);
 			if (status !== this.#lastStatus) {
 				this.#lastStatus = status;
 				ctx.ui.setStatus(STATUS_KEY, status);
 			}
-			const shows = this.config.effective.widget && this.level !== "off" && (this.active || this.setupRequired);
 			const view = shows ? this.widgetView() : undefined;
 			const lines = view ? widgetLines(view, glyphs) : undefined;
 			const key = lines?.join("\n");
@@ -539,7 +596,10 @@ export class Factory {
 				ctx.ui.setWidget(STATUS_KEY, lines, WIDGET_OPTIONS);
 			} else if (this.#widget) {
 				this.#widget.update(view);
-				if (!shown) ctx.ui.setWidget(STATUS_KEY, () => this.#mountWidget(), WIDGET_OPTIONS);
+				if (!shown) {
+					ctx.ui.setWidget(STATUS_KEY, () => this.#mountWidget(), WIDGET_OPTIONS);
+					this.#scheduleReseat(ctx);
+				}
 			}
 		} catch {
 			// UI is decorative; never let it break a handler.
@@ -574,6 +634,24 @@ export class Factory {
 			});
 		}
 		return this.#widget?.factory();
+	}
+
+	/** Move the widget to the end of the placement at each of {@link RESEAT_DELAYS_MS} while it is still shown. */
+	#scheduleReseat(ctx: ExtensionContext): void {
+		const session = this.sessionId;
+		for (const delay of RESEAT_DELAYS_MS) {
+			try {
+				ctx.setTimeout(() => {
+					const current = this.ctx;
+					if (!current || this.sessionId !== session || this.#lastWidget === undefined) return;
+					const request = Symbol();
+					this.#pendingWidgetPlacement = request;
+					this.#placeWidgetLast(current, request);
+				}, delay);
+			} catch {
+				// A context without timers (tests, closed sessions) keeps the first placement.
+			}
+		}
 	}
 
 	#placeWidgetLast(ctx: ExtensionContext, request: symbol): void {

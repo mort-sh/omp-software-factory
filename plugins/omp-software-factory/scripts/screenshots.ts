@@ -24,7 +24,7 @@ import { panelActions } from "../src/command.ts";
 import type { PanelActions, PanelTab } from "../src/panel.ts";
 import { createWidget, panelNode, type ToolCard, themeGlyphs, toolCard } from "../src/render.tsx";
 import { Factory } from "../src/state.ts";
-import { statusText, type WidgetView } from "../src/ui.ts";
+import type { WidgetView } from "../src/ui.ts";
 
 const CELL_WIDTH = 8.4;
 const LINE_HEIGHT = 20;
@@ -179,9 +179,6 @@ function widgetRows(theme: ResolvedTheme, columns: number): string[] {
 	return paintRows(widget.factory(), columns, theme);
 }
 
-/** A status string painted the way omp paints an extension status row: the text as is, no styling. */
-const statusRow = (text: string, columns: number, theme: ResolvedTheme) => paintRows(jsx("text", { text, wrap: "none" }), columns, theme);
-
 const ok = (details: unknown, text: string) => ({ content: [{ type: "text" as const, text }], details });
 
 // ---------------------------------------------------------------------------------------------- omp stand-ins
@@ -220,13 +217,12 @@ function hero(theme: ResolvedTheme): Grid {
 		HERO_COLUMNS,
 		frame,
 	);
-	const status = toCells(statusRow(statusText("strict", "ready", [CLAIMED.id], READY.length, themeGlyphs(theme)), HERO_COLUMNS, theme), HERO_COLUMNS, frame);
+	// A healthy session in the TUI: no factory status row, the widget's box sits under the prompt (and omp's status line).
 	const widget = toCells(widgetRows(theme, HERO_COLUMNS), HERO_COLUMNS, frame);
-	const g = emptyGrid(HERO_COLUMNS, card.length + 1 + 3 + status.length + widget.length);
+	const g = emptyGrid(HERO_COLUMNS, card.length + 1 + 3 + 1 + widget.length);
 	blit(g, 0, card);
 	promptBox(g, card.length + 1, HERO_COLUMNS, frame);
-	blit(g, card.length + 4, status);
-	blit(g, card.length + 4 + status.length, widget);
+	blit(g, card.length + 5, widget);
 	return g;
 }
 

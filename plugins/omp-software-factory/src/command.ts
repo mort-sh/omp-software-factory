@@ -93,6 +93,7 @@ export function reportInput(factory: Factory): ReportInput {
 		readyCount: snap.ready.length,
 		blockedCount: snap.blockedCount,
 		stale: snap.stale,
+		sync: factory.sync.summary(),
 	};
 }
 
@@ -138,6 +139,7 @@ export function panelData(factory: Factory): PanelData {
 		readyCount: snap.ready.length,
 		blockedCount: snap.blockedCount,
 		stale: snap.stale,
+		sync: factory.sync.summary(),
 		settings: SETTINGS.map(s => ({
 			...settingRow(factory, s.key),
 			key: s.key,

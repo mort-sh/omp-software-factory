@@ -122,8 +122,8 @@ export interface WidgetMount {
 }
 
 /**
- * Titled rule, then one row per claimed and top ready bead, or an explicit empty row. Rows sit one cell in, as the
- * host draws line widgets, so they line up with the rows of other widgets stacked above.
+ * omp's rounded box: the header facts in the top edge, one row per claimed and top ready bead (or an explicit empty
+ * row) inside, the border in the warning tone while setup is required or the data is stale.
  */
 export function widgetNode(view: Accessor<WidgetView | undefined>): JSXNode {
 	const content = computed(() => {
@@ -131,10 +131,9 @@ export function widgetNode(view: Accessor<WidgetView | undefined>): JSXNode {
 		return current ? widgetContent(current, themeGlyphs(currentTheme()), cells) : undefined;
 	});
 	return (
-		<col>
-			<rule label={() => content()?.header ?? []} />
-			<Index each={() => content()?.rows ?? []}>{row => line(() => [{ t: " " }, ...row()])}</Index>
-		</col>
+		<card head={() => content()?.header ?? []} tone={() => content()?.tone}>
+			<Index each={() => content()?.rows ?? []}>{row => line(row)}</Index>
+		</card>
 	);
 }
 

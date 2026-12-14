@@ -54,11 +54,14 @@ describe("widget", () => {
 			const widget = createWidget();
 			widget.update(busy);
 			const rows = screenOf(() => widget.factory(), width);
-			// rule + claimed + 3 ready + "… 1 more ready"
-			expect(rows).toHaveLength(6);
+			// top edge + claimed + 3 ready + "… 1 more ready" + bottom edge
+			expect(rows).toHaveLength(7);
 			expect(rows[0]).toContain("software");
+			expect(rows[0]).toStartWith("╭");
+			expect(rows.at(-1)).toStartWith("╰");
 			if (width >= 40) for (const id of ["fk-9", "fk-1", "fk-2", "fk-3"]) expect(rows.join("\n")).toContain(id);
-			if (width <= 40) expect(rows[2]).toEndWith("…");
+			// A long title is cut inside the box; the right edge stays.
+			if (width <= 40) expect(rows[2]).toMatch(/…\s*│$/);
 		});
 	}
 
@@ -66,9 +69,8 @@ describe("widget", () => {
 		const widget = createWidget();
 		widget.update({ ...busy, claimed: [], ready: [] });
 		const rows = screenOf(() => widget.factory(), 80);
-		expect(rows).toHaveLength(2);
-		// One cell in, like the rows of the widgets it stacks with.
-		expect(rows[1]).toMatch(/^ \S.*no ready beads$/);
+		expect(rows).toHaveLength(3);
+		expect(rows[1]).toMatch(/^│ \S.*no ready beads\s*│$/);
 	});
 
 	test("an update repaints the mounted widget; no remount needed", () => {

@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/hero.svg" alt="omp with a Factory Claim card for acme-9k2, the prompt box, the status line &quot;✓ factory: strict · ⟳ acme-9k2 · 4 ready&quot;, and below it the software factory widget listing the claimed bead, three ready beads and &quot;+1 more ready&quot;" width="809">
+  <img src="docs/images/hero.svg" alt="omp with a Factory Claim card for acme-9k2, the prompt box, and below it the software factory widget: a rounded box titled &quot;software factory · strict · 1 claimed · 4 ready · 1 blocked&quot; listing the claimed bead, three ready beads and &quot;… 1 more ready&quot;" width="809">
 </p>
 
 An omp extension that pulls work from a Beads dependency graph, requires a claim before files are touched, asks for a
@@ -24,8 +24,8 @@ and stops enforcing.
 | **Protocol injection** | Adds a short work protocol and the live ready queue to the agent's context, so it picks up beads without being told to. |
 | **Claim gate** | Tracks which beads this session has claimed, whether the agent used `bd` in bash or the `factory_*` tools. In `strict`, blocks file edits until the session holds a claimed bead; the block message names the exact next step. |
 | **Stop gate** | Asks the agent to close or hand off its beads before it stops. |
-| **Status line** | Shows the level, bd health, this session's claimed beads (or `no claim` in `strict`) and the ready count, each state with a glyph from omp's symbol preset. |
-| **Widget** | Optional (`"widget": true`): a themed block below the editor with this session's claimed beads and the top three ready beads. It survives `/new` and `/resume`. |
+| **Status line** | Shows problems under the prompt (`no claim` in `strict`, setup required, `bd error`, `sync failed`), each with a glyph from omp's symbol preset; without the TUI widget it also shows the level, claimed beads and the ready count. |
+| **Widget** | On by default (`"widget": false` hides it): a rounded box, the last block below the prompt, with this session's claimed beads and the top three ready beads. It survives `/new` and `/resume`. |
 | **`/factory`** | One place to manage the extension: level, settings, presets and scripts in one control panel, and guided Beads setup (`/factory setup`). |
 | **`factory_*` tools** | Let the agent claim, close, discover and plan beads, and read the queue. The tools draw their own cards in the transcript. |
 

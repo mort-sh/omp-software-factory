@@ -4,6 +4,7 @@ import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
 import { decide, isBdCommand } from "./gate.ts";
 import { hashText, SETUP_REQUIRED_TEXT, stateBlock, staticProtocol, stopText } from "./protocol.ts";
 import {
+	bdCommandWrites,
 	CONTEXT_MESSAGE,
 	dropMainSession,
 	type Factory,
@@ -89,6 +90,7 @@ export function registerHooks(pi: ExtensionAPI, factory: Factory): void {
 			factory.updateUi();
 			factory.announceRepair();
 			factory.autoInstall();
+			if (fresh) factory.sync.start();
 
 			if (factory.setupRequired && factory.level !== "off" && !factory.isSubagent && once(`setup:${factory.cwd}`)) {
 				ctx.ui.notify(SETUP_NOTICE, "warning");
@@ -133,6 +135,11 @@ export function registerHooks(pi: ExtensionAPI, factory: Factory): void {
 		if (!factory.isSubagent && factory.sessionId) dropMainSession(factory.projectKey, factory.sessionId);
 		// Shutdown clears managed timers; a later session in this process starts the refresh again.
 		factory.intervalStarted = false;
+		try {
+			factory.sync.shutdown();
+		} catch (error) {
+			log("sync shutdown", error);
+		}
 	});
 
 	pi.on("turn_start", () => {
@@ -212,6 +219,7 @@ export function registerHooks(pi: ExtensionAPI, factory: Factory): void {
 			if (typeof command !== "string" || !isBdCommand(command)) return;
 			factory.ctx ??= ctx;
 			factory.applyDelta(reconcileBdCommand(command, textOf(event.content), event.isError));
+			if (bdCommandWrites(command)) factory.sync.markDirty();
 			if (factory.setupRequired) {
 				void factory.bd.detect().then(
 					() => {
@@ -231,6 +239,8 @@ export function registerHooks(pi: ExtensionAPI, factory: Factory): void {
 
 	pi.on("session_stop", async () => {
 		try {
+			// The agent stopped: publish what it wrote now, in the background.
+			void factory.sync.flush();
 			if (!factory.config.effective.stopGate || !factory.active || factory.claimed.size === 0) return;
 			if (factory.stopNags >= MAX_STOP_NAGS) return;
 			await factory.refresh();

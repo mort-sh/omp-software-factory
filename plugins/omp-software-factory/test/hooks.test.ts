@@ -111,7 +111,9 @@ describe("session start + injection", () => {
 		writeJson(dir, "ready.json", [bead("fk-1"), bead("fk-2")]);
 		const h = host();
 		await h.fire("session_start");
-		expect(h.status.get("software-factory")).toBe("factory: nudge · 2 ready");
+		// In the TUI the widget carries level and queue; the status row under the prompt is for problems.
+		expect(h.status.get("software-factory")).toBeUndefined();
+		expect(h.views.at(-1)?.ready.map(b => b.id)).toEqual(["fk-1", "fk-2"]);
 		const first = await h.fire("before_agent_start", { reason: "prompt" });
 		expect(first.message.customType).toBe(CONTEXT_MESSAGE);
 		expect(first.message.display).toBe(false);
@@ -166,6 +168,41 @@ describe("session start + injection", () => {
 	});
 });
 
+describe("status line", () => {
+	test("healthy: hidden in the TUI while the widget shows, kept elsewhere and when the widget is off", async () => {
+		writeJson(dir, "ready.json", [bead("fk-1")]);
+		const rpc = host({ mode: "rpc" });
+		await rpc.fire("session_start");
+		expect(rpc.status.get("software-factory")).toBe("factory: nudge · 1 ready");
+		fs.rmSync(path.join(dir, ".omp"), { recursive: true, force: true });
+		const plain = host({ widget: false });
+		await plain.fire("session_start");
+		expect(plain.status.get("software-factory")).toBe("factory: nudge · 1 ready");
+	});
+	test("strict without a claim keeps its warning in the TUI", async () => {
+		const h = host({ level: "strict" });
+		await h.fire("session_start");
+		expect(h.status.get("software-factory")).toBe("factory: strict · no claim · 0 ready");
+	});
+	test("the widget ends up last below the prompt after a widget that never announces itself", async () => {
+		const h = host();
+		// The host's belowEditor stack: a new key goes to the end, a replaced key keeps its place.
+		let order: string[] = [];
+		const setWidget = (key: string, content: unknown) => {
+			if (content === undefined) order = order.filter(k => k !== key);
+			else if (!order.includes(key)) order.push(key);
+		};
+		const timers: (() => void)[] = [];
+		const ctx = { ...h.ctx, setTimeout: (fn: () => void) => timers.push(fn), ui: { ...h.ctx.ui, setWidget } };
+		await h.fire("session_start", {}, ctx);
+		// Another extension's session_start draws its status line as a widget after ours.
+		setWidget("starship:statusline", ["pills"]);
+		expect(order).toEqual(["software-factory", "starship:statusline"]);
+		for (const run of timers) run();
+		expect(order).toEqual(["starship:statusline", "software-factory"]);
+	});
+});
+
 describe("gate + claim tracking", () => {
 	test("strict: blocked, claim via bash unblocks, close re-blocks", async () => {
 		writeJson(dir, "ready.json", [bead("fk-1")]);
@@ -182,7 +219,8 @@ describe("gate + claim tracking", () => {
 		expect(await edit(h)).toBeUndefined();
 		expect(h.entries.at(-1)).toEqual({ type: "custom", customType: STATE_ENTRY, data: { claimed: ["fk-1"] } });
 		await settle();
-		expect(h.status.get("software-factory")).toBe("factory: strict · fk-1 · 0 ready");
+		expect(h.status.get("software-factory")).toBeUndefined();
+		expect(h.views.at(-1)?.claimed.map(c => c.id)).toEqual(["fk-1"]);
 
 		writeJson(dir, "in_progress.json", []);
 		await bash(h, "bd close fk-1 --reason done", "[]");

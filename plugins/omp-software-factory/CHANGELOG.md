@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Beads data now syncs on its own: the main session runs `bd dolt push` (adding the Dolt remote from git `origin` when there is none, and pulling once when the remote moved on), commits changed tracked `.beads/` files as `chore(beads): sync .beads`, and pushes that commit when it is all the branch has to push. The new `sync` setting (on by default) turns it off; `/factory status` shows the last sync.
+- The widget is now a rounded box like omp's own cards and stays the last block below the prompt, under widgets other extensions put there in the same session even when they never announce themselves (a status line drawn as a widget, omp-worktrunk-extension). In the TUI the factory's status row under the prompt now shows only problems (`no claim` in `strict`, `setup required`, `bd error`, the new `sync failed`), since the widget already shows the level, claims and queue.
 - `bd` problems (`bd is not responding …; enforcement is paused`, a failed `bd bootstrap`, a failed `bd` install) no longer pop up as warnings; the status line's `factory: bd error` (or `setup required`) carries them. `/factory debug [on|off] [--global]`, or the new `debug` setting, brings the pop-ups back.
 
 ## 0.5.0 - 2026-12-14

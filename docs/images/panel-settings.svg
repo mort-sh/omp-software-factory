@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="708" height="470" viewBox="0 0 708 470" role="img" aria-label="/factory config">
-<rect width="708" height="470" rx="10" fill="#18181e"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="708" height="490" viewBox="0 0 708 490" role="img" aria-label="/factory config">
+<rect width="708" height="490" rx="10" fill="#18181e"/>
 <path d="M0 10a10 10 0 0 1 10-10h688a10 10 0 0 1 10 10v24H0z" fill="#121212"/>
 <circle cx="20" cy="17" r="5.5" fill="#ff5f57"/><circle cx="38" cy="17" r="5.5" fill="#febc2e"/><circle cx="56" cy="17" r="5.5" fill="#28c840"/>
 <text x="354" y="21" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'Cascadia Mono', 'JetBrains Mono', Menlo, Consolas, monospace" font-size="12" fill="#8f97a5">/factory config</text>
@@ -41,6 +41,8 @@
 <rect x="685.3" y="392" width="1" height="20" fill="#8f97a5"/>
 <rect x="21.7" y="412" width="1" height="20" fill="#8f97a5"/>
 <rect x="685.3" y="412" width="1" height="20" fill="#8f97a5"/>
+<rect x="21.7" y="432" width="1" height="20" fill="#8f97a5"/>
+<rect x="685.3" y="432" width="1" height="20" fill="#8f97a5"/>
 <text x="18" y="66" textLength="16.8" fill="#8f97a5">╭─</text>
 <text x="43.2" y="66" textLength="67.2" fill="#febc38" font-weight="700">Software</text>
 <text x="118.8" y="66" textLength="58.8" fill="#febc38" font-weight="700">factory</text>
@@ -84,47 +86,50 @@
 <text x="51.6" y="306" textLength="42" fill="#e5e5e7">debug</text>
 <text x="211.2" y="306" textLength="58.8" fill="#8f97a5">default</text>
 <text x="286.8" y="306" textLength="42" fill="#e5e5e7">false</text>
-<text x="34.8" y="346" textLength="25.2" fill="#a2a8b4">how</text>
-<text x="68.4" y="346" textLength="33.6" fill="#a2a8b4">hard</text>
-<text x="110.4" y="346" textLength="25.2" fill="#a2a8b4">the</text>
-<text x="144" y="346" textLength="75.6" fill="#a2a8b4">extension</text>
-<text x="228" y="346" textLength="67.2" fill="#a2a8b4">enforces</text>
-<text x="303.6" y="346" textLength="50.4" fill="#a2a8b4">claims</text>
-<text x="354" y="346" textLength="8.4" fill="#8f97a5">;</text>
-<text x="370.8" y="346" textLength="58.8" fill="#8f97a5">accepts</text>
-<text x="438" y="346" textLength="25.2" fill="#8f97a5">one</text>
-<text x="471.6" y="346" textLength="16.8" fill="#8f97a5">of</text>
-<text x="496.8" y="346" textLength="33.6" fill="#8f97a5">off,</text>
-<text x="538.8" y="346" textLength="50.4" fill="#8f97a5">nudge,</text>
-<text x="597.6" y="346" textLength="50.4" fill="#8f97a5">strict</text>
-<text x="34.8" y="366" textLength="58.8" fill="#8f97a5">project</text>
-<text x="102" y="366" textLength="50.4" fill="#e5e5e7">strict</text>
-<text x="152.4" y="366" textLength="16.8" fill="#8f97a5"> ·</text>
-<text x="177.6" y="366" textLength="50.4" fill="#8f97a5">global</text>
-<text x="236.4" y="366" textLength="67.2" fill="#a2a8b4">inherits</text>
-<text x="312" y="366" textLength="58.8" fill="#a2a8b4">default</text>
-<text x="370.8" y="366" textLength="16.8" fill="#8f97a5"> ·</text>
-<text x="396" y="366" textLength="58.8" fill="#8f97a5">default</text>
-<text x="463.2" y="366" textLength="42" fill="#a2a8b4">nudge</text>
-<text x="34.8" y="406" textLength="638.4" fill="#30a6d3">────────────────────────────────────────────────────────────────────────────</text>
-<text x="34.8" y="426" textLength="25.2" fill="#8f97a5">↑/↓</text>
-<text x="60" y="426" textLength="42" fill="#a2a8b4"> move</text>
-<text x="102" y="426" textLength="16.8" fill="#8f97a5"> ·</text>
-<text x="127.2" y="426" textLength="25.2" fill="#8f97a5">⏎/␣</text>
-<text x="152.4" y="426" textLength="50.4" fill="#a2a8b4"> cycle</text>
-<text x="202.8" y="426" textLength="16.8" fill="#8f97a5"> ·</text>
-<text x="228" y="426" textLength="8.4" fill="#8f97a5">u</text>
-<text x="236.4" y="426" textLength="50.4" fill="#a2a8b4"> unset</text>
-<text x="286.8" y="426" textLength="16.8" fill="#8f97a5"> ·</text>
-<text x="312" y="426" textLength="8.4" fill="#8f97a5">l</text>
-<text x="320.4" y="426" textLength="50.4" fill="#a2a8b4"> layer</text>
-<text x="370.8" y="426" textLength="16.8" fill="#8f97a5"> ·</text>
-<text x="396" y="426" textLength="25.2" fill="#8f97a5">←/→</text>
-<text x="421.2" y="426" textLength="42" fill="#a2a8b4"> tabs</text>
-<text x="463.2" y="426" textLength="16.8" fill="#8f97a5"> ·</text>
-<text x="488.4" y="426" textLength="8.4" fill="#8f97a5">⎋</text>
-<text x="496.8" y="426" textLength="50.4" fill="#a2a8b4"> close</text>
-<text x="18" y="446" textLength="672" fill="#8f97a5">╰──────────────────────────────────────────────────────────────────────────────╯</text>
+<text x="51.6" y="326" textLength="33.6" fill="#e5e5e7">sync</text>
+<text x="211.2" y="326" textLength="58.8" fill="#8f97a5">default</text>
+<text x="286.8" y="326" textLength="33.6" fill="#e5e5e7">true</text>
+<text x="34.8" y="366" textLength="25.2" fill="#a2a8b4">how</text>
+<text x="68.4" y="366" textLength="33.6" fill="#a2a8b4">hard</text>
+<text x="110.4" y="366" textLength="25.2" fill="#a2a8b4">the</text>
+<text x="144" y="366" textLength="75.6" fill="#a2a8b4">extension</text>
+<text x="228" y="366" textLength="67.2" fill="#a2a8b4">enforces</text>
+<text x="303.6" y="366" textLength="50.4" fill="#a2a8b4">claims</text>
+<text x="354" y="366" textLength="8.4" fill="#8f97a5">;</text>
+<text x="370.8" y="366" textLength="58.8" fill="#8f97a5">accepts</text>
+<text x="438" y="366" textLength="25.2" fill="#8f97a5">one</text>
+<text x="471.6" y="366" textLength="16.8" fill="#8f97a5">of</text>
+<text x="496.8" y="366" textLength="33.6" fill="#8f97a5">off,</text>
+<text x="538.8" y="366" textLength="50.4" fill="#8f97a5">nudge,</text>
+<text x="597.6" y="366" textLength="50.4" fill="#8f97a5">strict</text>
+<text x="34.8" y="386" textLength="58.8" fill="#8f97a5">project</text>
+<text x="102" y="386" textLength="50.4" fill="#e5e5e7">strict</text>
+<text x="152.4" y="386" textLength="16.8" fill="#8f97a5"> ·</text>
+<text x="177.6" y="386" textLength="50.4" fill="#8f97a5">global</text>
+<text x="236.4" y="386" textLength="67.2" fill="#a2a8b4">inherits</text>
+<text x="312" y="386" textLength="58.8" fill="#a2a8b4">default</text>
+<text x="370.8" y="386" textLength="16.8" fill="#8f97a5"> ·</text>
+<text x="396" y="386" textLength="58.8" fill="#8f97a5">default</text>
+<text x="463.2" y="386" textLength="42" fill="#a2a8b4">nudge</text>
+<text x="34.8" y="426" textLength="638.4" fill="#30a6d3">────────────────────────────────────────────────────────────────────────────</text>
+<text x="34.8" y="446" textLength="25.2" fill="#8f97a5">↑/↓</text>
+<text x="60" y="446" textLength="42" fill="#a2a8b4"> move</text>
+<text x="102" y="446" textLength="16.8" fill="#8f97a5"> ·</text>
+<text x="127.2" y="446" textLength="25.2" fill="#8f97a5">⏎/␣</text>
+<text x="152.4" y="446" textLength="50.4" fill="#a2a8b4"> cycle</text>
+<text x="202.8" y="446" textLength="16.8" fill="#8f97a5"> ·</text>
+<text x="228" y="446" textLength="8.4" fill="#8f97a5">u</text>
+<text x="236.4" y="446" textLength="50.4" fill="#a2a8b4"> unset</text>
+<text x="286.8" y="446" textLength="16.8" fill="#8f97a5"> ·</text>
+<text x="312" y="446" textLength="8.4" fill="#8f97a5">l</text>
+<text x="320.4" y="446" textLength="50.4" fill="#a2a8b4"> layer</text>
+<text x="370.8" y="446" textLength="16.8" fill="#8f97a5"> ·</text>
+<text x="396" y="446" textLength="25.2" fill="#8f97a5">←/→</text>
+<text x="421.2" y="446" textLength="42" fill="#a2a8b4"> tabs</text>
+<text x="463.2" y="446" textLength="16.8" fill="#8f97a5"> ·</text>
+<text x="488.4" y="446" textLength="8.4" fill="#8f97a5">⎋</text>
+<text x="496.8" y="446" textLength="50.4" fill="#a2a8b4"> close</text>
+<text x="18" y="466" textLength="672" fill="#8f97a5">╰──────────────────────────────────────────────────────────────────────────────╯</text>
 </g>
-<rect x="0.5" y="0.5" width="707" height="469" rx="10" fill="none" stroke="#3d424a"/>
+<rect x="0.5" y="0.5" width="707" height="489" rx="10" fill="none" stroke="#3d424a"/>
 </svg>

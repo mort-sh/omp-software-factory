@@ -27,6 +27,7 @@ export interface FactoryConfig {
 	shortcut: string;
 	widget: boolean;
 	debug: boolean;
+	sync: boolean;
 	scripts: Record<string, Script>;
 }
 
@@ -38,6 +39,7 @@ export interface PartialConfig {
 	shortcut?: string;
 	widget?: boolean;
 	debug?: boolean;
+	sync?: boolean;
 	scripts?: Record<string, Script>;
 }
 
@@ -51,6 +53,7 @@ export const DEFAULTS: FactoryConfig = {
 	shortcut: "alt+shift+s",
 	widget: true,
 	debug: false,
+	sync: true,
 	scripts: {},
 };
 
@@ -104,6 +107,7 @@ export function sanitize(raw: unknown): PartialConfig {
 	if (typeof raw.shortcut === "string") out.shortcut = raw.shortcut.trim();
 	if (typeof raw.widget === "boolean") out.widget = raw.widget;
 	if (typeof raw.debug === "boolean") out.debug = raw.debug;
+	if (typeof raw.sync === "boolean") out.sync = raw.sync;
 	const scripts = sanitizeScripts(raw.scripts);
 	if (scripts) out.scripts = scripts;
 	return out;
@@ -203,6 +207,7 @@ export function resolveConfig(global: PartialConfig, project: PartialConfig): Fa
 		shortcut: pick(project.shortcut, global.shortcut, DEFAULTS.shortcut),
 		widget: pick(project.widget, global.widget, DEFAULTS.widget),
 		debug: pick(project.debug, global.debug, DEFAULTS.debug),
+		sync: pick(project.sync, global.sync, DEFAULTS.sync),
 		scripts: { ...global.scripts, ...project.scripts },
 	};
 }
@@ -254,7 +259,7 @@ export function nextLevel(level: Level): Level {
 // Settings schema: every key `/factory config` reads and writes
 // ---------------------------------------------------------------------------
 
-export type SettingKey = "level" | "strict.allowPaths" | "strict.gateBash" | "inject.readyLimit" | "stopGate" | "shortcut" | "widget" | "debug";
+export type SettingKey = "level" | "strict.allowPaths" | "strict.gateBash" | "inject.readyLimit" | "stopGate" | "shortcut" | "widget" | "debug" | "sync";
 export type SettingValue = string | number | boolean | readonly string[];
 export type Parsed<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -346,6 +351,15 @@ export const SETTINGS: readonly Setting[] = [
 	},
 	{ key: "widget", path: ["widget"], kind: "boolean", choices: BOOLEAN_CHOICES, accepts: "true or false", summary: "show claimed and ready beads below the editor", restart: false },
 	{ key: "debug", path: ["debug"], kind: "boolean", choices: BOOLEAN_CHOICES, accepts: "true or false", summary: "pop up bd problems as notices, not only in the status line", restart: false },
+	{
+		key: "sync",
+		path: ["sync"],
+		kind: "boolean",
+		choices: BOOLEAN_CHOICES,
+		accepts: "true or false",
+		summary: "push Beads data (bd dolt push) and commit .beads/ changes automatically",
+		restart: false,
+	},
 ];
 
 export const SETTING_KEYS: readonly SettingKey[] = SETTINGS.map(s => s.key);

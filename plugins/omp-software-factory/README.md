@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="../../docs/images/hero.svg" alt="omp with a Factory Claim card for acme-9k2, the prompt box, the status line &quot;✓ factory: strict · ⟳ acme-9k2 · 4 ready&quot;, and below it the software factory widget listing the claimed bead, three ready beads and &quot;+1 more ready&quot;" width="809">
+  <img src="../../docs/images/hero.svg" alt="omp with a Factory Claim card for acme-9k2, the prompt box, and below it the software factory widget: a rounded box titled &quot;software factory · strict · 1 claimed · 4 ready · 1 blocked&quot; listing the claimed bead, three ready beads and &quot;… 1 more ready&quot;" width="809">
 </p>
 
 An omp extension that pulls work from a Beads dependency graph, requires a claim before files are touched, asks for a
@@ -24,8 +24,8 @@ and stops enforcing.
 | **Protocol injection** | Adds a short work protocol and the live ready queue to the agent's context, so it picks up beads without being told to. |
 | **Claim gate** | Tracks which beads this session has claimed, whether the agent used `bd` in bash or the `factory_*` tools. In `strict`, blocks file edits until the session holds a claimed bead; the block message names the exact next step. |
 | **Stop gate** | Asks the agent to close or hand off its beads before it stops. |
-| **Status line** | Shows the level, bd health, this session's claimed beads (or `no claim` in `strict`) and the ready count, each state with a glyph from omp's symbol preset. |
-| **Widget** | Optional (`"widget": true`): a themed block below the editor with this session's claimed beads and the top three ready beads. It survives `/new` and `/resume`. |
+| **Status line** | Shows problems under the prompt (`no claim` in `strict`, setup required, `bd error`, `sync failed`), each with a glyph from omp's symbol preset; without the TUI widget it also shows the level, claimed beads and the ready count. |
+| **Widget** | On by default (`"widget": false` hides it): a rounded box, the last block below the prompt, with this session's claimed beads and the top three ready beads. It survives `/new` and `/resume`. |
 | **`/factory`** | One place to manage the extension: level, settings, presets and scripts in one keyboard-driven control panel, and guided Beads setup. Tab completion everywhere. |
 | **`factory_*` tools** | Let the agent claim, close, discover and plan beads, and read the queue. The tools draw their own cards in the transcript. |
 
@@ -67,9 +67,12 @@ In a project without Beads, run `/factory setup`.
 
 ## The status line and widget
 
-The status line is one row of text that omp draws for the extension. Nothing shows until the first bd check finishes.
-omp strips colors from status text, so meaning is carried by words and glyphs. The glyphs below are the unicode preset
-and come from your symbol preset; the separator is ` · `, or ` - ` in the ascii preset.
+The status line is one row of text that omp draws for the extension, under the prompt. Nothing shows until the first bd
+check finishes. In the interactive TUI, while the widget is shown and nothing is wrong, the row is left out: the widget
+already says the level, the claims and the queue, and omp's own status line stays right under the prompt. Every
+problem below (no claim in `strict`, setup required, `bd` failing, a failed sync) still shows there. RPC clients and
+`"widget": false` always get the row. omp strips colors from status text, so meaning is carried by words and glyphs. The
+glyphs below are the unicode preset and come from your symbol preset; the separator is ` · `, or ` - ` in the ascii preset.
 
 | State | Status line |
 |---|---|
@@ -79,11 +82,15 @@ and come from your symbol preset; the separator is ` · `, or ` - ` in the ascii
 | Level `off`. | `⦸ factory: off` |
 | `bd` not on `PATH`, or no Beads database. | `▲ factory: setup required · run /factory setup` |
 | `bd` failing or hanging. | `✘ factory: bd error` |
+| `bd` healthy, but the last automatic sync failed. | `▲ factory: sync failed` |
 
 The widget is on by default (`"widget": false` hides it). It shows below the editor while the level is not `off` and `bd` is
 healthy; while setup is required it shows `software factory · setup required` and `run /factory setup` instead.
-Its header rule reads `software factory · <level> · N claimed · N ready · M blocked`, with `M blocked` only when `M` is
-above zero and `stale` appended when the data is old. Under the header, one row per bead claimed by this session
+It is a rounded box like omp's own cards, drawn in the warning color while setup is required or the data is stale. It
+stays the last block below the prompt: widgets other extensions put there in the same session (omp-worktrunk-extension's
+worktree list, a status line drawn as a widget) sit above it, whether or not they announce themselves.
+Its top edge reads `software factory · <level> · N claimed · N ready · M blocked`, with `M blocked` only when `M` is
+above zero and `stale` appended when the data is old. Inside, one row per bead claimed by this session
 (`⟳ id P1 title claimed`, in bold), then the top three ready beads (`⏳ id P0 title`), then `… N more ready`; the
 `N ready` count and `… N more ready` leave out beads this session has claimed. With nothing claimed or ready it shows a
 `no ready beads` row. Glyphs, ids and priorities sit in aligned columns whatever width the symbol preset's glyphs take,
@@ -313,6 +320,7 @@ Two plain JSON files. Project values win over global values, key by key (scripts
   "stopGate": true,
   "shortcut": "alt+shift+s",
   "widget": true,
+  "sync": true,
   "scripts": {
     "test": { "command": "bun test", "check": true }
   }
@@ -329,6 +337,7 @@ Two plain JSON files. Project values win over global values, key by key (scripts
 | `shortcut` | a chord, or `""` | `"alt+shift+s"` | Chord that cycles the project level. `""` disables it. Changing it needs a restart. |
 | `widget` | `true`, `false` | `true` | Show claimed beads and the top three ready beads below the editor (see [the widget](#the-status-line-and-widget)). |
 | `debug` | `true`, `false` | `false` | Pop up `bd` problems (failing or hanging `bd`, a failed `bd bootstrap` or `bd` install) as notices. Off, only the status line shows them. `/factory debug` flips it. |
+| `sync` | `true`, `false` | `true` | Push Beads data (`bd dolt push`) and commit `.beads/` changes automatically (see [Sync](#sync)). |
 | `scripts` | `{ "<name>": { "command": "…", "check": true } }` | none | Named shell commands for `/factory run`; checks are listed to the agent. A project script replaces a global one of the same name. |
 | `presets` | global file only: `{ "<name>": { "level": …, "strict": { "gateBash": … }, "stopGate": …, "widget": … } }` | none | User presets (see [Presets](#presets)). |
 
@@ -339,6 +348,30 @@ overwritten.
 write per change. Keys the extension does not know are kept, a file emptied by `unset` is removed, and a file that
 fails to parse is refused with a message to fix or delete it. Hand edits work too; the files are re-read at session
 start and on every `/factory` change.
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/mort-sh/branding/refs/heads/main/Icons/icon_med@0.25x.png" alt="" width="24">
+</p>
+
+## Sync
+
+With `sync` on (the default), the main session keeps the project's Beads data published, in the background, as the
+[Beads sync docs](https://github.com/gastownhall/beads/blob/main/docs/core-concepts/sync-concepts.md) describe. It
+syncs 20 seconds after the last `bd` write it sees (a `factory_*` tool or a `bd` command in bash that is not a read),
+when the agent stops, and at session start unless the project synced in the last 15 minutes. A sync:
+
+1. Runs `bd dolt push`. With no Dolt remote yet, it first adds one from git `origin`
+   (`bd dolt remote add origin git+https://…` or `git+ssh://…`) and so records `sync.remote` in `.beads/config.yaml`.
+   When the remote has newer data, it runs `bd dolt pull` and pushes once more.
+2. Commits the changed git-tracked files under `.beads/` (`chore(beads): sync .beads`) with a pathspec commit: other
+   staged work stays staged, and your git hooks run. It skips a detached HEAD, a merge, rebase, cherry-pick or revert in
+   progress, and conflicted `.beads/` files. Ignored files are never added.
+3. Pushes that commit (never forced) only when the branch tracks an upstream, is not behind it, and has nothing else
+   to push. Otherwise the commit waits for your next `git push`.
+
+A project with no Dolt remote and no git `origin` has nothing to push to and is skipped. One omp process syncs a
+project at a time; the others try again a little later. Subagents never sync. A failure shows as `sync failed` in the
+status line and in `/factory status`; with `debug` on it also pops up once. `/factory config sync false` turns it off.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/mort-sh/branding/refs/heads/main/Icons/icon_med@0.25x.png" alt="" width="24">

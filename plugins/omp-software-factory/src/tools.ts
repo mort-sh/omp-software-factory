@@ -63,6 +63,7 @@ export async function factoryClaim(factory: Factory, id?: string): Promise<ToolO
 		return fail(`Claim failed: ${result.reason}`, { id });
 	}
 	factory.applyDelta({ add: [result.data.id], remove: [] });
+	factory.sync.markDirty();
 	void factory.refresh();
 	return ok(`Claimed ${describe(result.data)}. You may edit files now. Close it with factory_close when done.`, { bead: result.data });
 }
@@ -78,6 +79,7 @@ export async function factoryClose(factory: Factory, params: { id?: string; reas
 	const result = await factory.bd.close(id, params.reason);
 	if (!result.ok) return fail(`Close failed: ${result.reason}`, { id });
 	factory.applyDelta({ add: [], remove: [id] });
+	factory.sync.markDirty();
 	let text = `Closed ${id}.`;
 	const details: Record<string, unknown> = { closed: id };
 	if (params.claimNext) {
@@ -109,6 +111,7 @@ export async function factoryDiscover(
 		deps: from ? [`discovered-from:${from}`] : undefined,
 	});
 	if (!result.ok) return fail(`Create failed: ${result.reason}`);
+	factory.sync.markDirty();
 	void factory.refresh();
 	return ok(`Filed ${describe(result.data)}${from ? ` (discovered from ${from})` : ""}.`, { bead: result.data, from });
 }
@@ -121,6 +124,7 @@ export async function factoryPlan(
 	if (down) return down;
 	const epic = await factory.bd.create({ title: params.title, type: "epic", priority: params.priority, description: params.description });
 	if (!epic.ok) return fail(`Could not create epic: ${epic.reason}`);
+	factory.sync.markDirty();
 	const created: (Bead | undefined)[] = [];
 	const problems: string[] = [];
 	for (const [index, child] of params.children.entries()) {
