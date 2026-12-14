@@ -436,10 +436,10 @@ describe("panel", () => {
 		expect(screen()).toContain(`❯ ${currentTheme().symbols.symbol("status.success")} default`);
 		expect(screen()).toContain("default matches the current settings");
 		term.press("down");
-		expect(flat(screen())).toContain("applying strict to project: level nudge → strict · strict.gateBash false → true · widget false → true");
+		expect(flat(screen())).toContain("applying strict to project: level nudge → strict · strict.gateBash false → true");
 		term.press("enter");
 		expect(readProject()).toEqual({ level: "strict", strict: { allowPaths: ["src/gen/**"], gateBash: true }, stopGate: true, widget: true });
-		expect(screen()).toContain("applied preset strict (project): level strict · strict.gateBash true · widget true");
+		expect(screen()).toContain("applied preset strict (project): level strict · strict.gateBash true");
 		expect(screen()).toContain("strict matches the current settings");
 	});
 
@@ -455,7 +455,7 @@ describe("panel", () => {
 		term.type("Team");
 		term.press("enter");
 		expect(screen()).toContain('saved preset team (typed "Team") in the global file, for every project');
-		expect(JSON.parse(fs.readFileSync(globalConfigPath(path.join(dir, "agent")), "utf8")).presets.team).toEqual({ level: "nudge", strict: { gateBash: false }, stopGate: true, widget: false });
+		expect(JSON.parse(fs.readFileSync(globalConfigPath(path.join(dir, "agent")), "utf8")).presets.team).toEqual({ level: "nudge", strict: { gateBash: false }, stopGate: true, widget: true });
 		term.press("end"); // team, listed last
 		term.press("d");
 		expect(screen()).toContain("Delete the user preset team (global, every project)?");
@@ -548,7 +548,7 @@ describe("panel", () => {
 		term.press("enter");
 		await until(() => screen().includes("This project has no Beads database"));
 		// bd init waits until released: cancel keys meanwhile do nothing, and the hint says why.
-		let release = () => {};
+		let release = () => { };
 		const gate = new Promise<void>(resolve => (release = resolve));
 		const actions = panelActions(factory);
 		const slow = { ...actions, initDatabase: async (stealth: boolean) => (await gate, actions.initDatabase(stealth)) };

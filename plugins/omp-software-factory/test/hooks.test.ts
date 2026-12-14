@@ -510,9 +510,15 @@ describe("widget lifecycle", () => {
 		expect(rpc.widgets.at(-1)?.content).toEqual(["software factory · nudge · 1 ready", "fk-1 P1 Title fk-1"]);
 		expect(rpc.views).toHaveLength(0);
 	});
-	test("off by default: no widget without the config key", async () => {
+	test("on by default: widget shows without the config key", async () => {
 		writeJson(dir, "ready.json", [bead("fk-1")]);
 		const h = host();
+		await h.fire("session_start");
+		expect(h.widgets.length).toBeGreaterThan(0);
+	});
+	test("widget false hides it", async () => {
+		writeJson(dir, "ready.json", [bead("fk-1")]);
+		const h = host({ widget: false });
 		await h.fire("session_start");
 		expect(h.widgets).toHaveLength(0);
 	});
@@ -780,7 +786,7 @@ describe("/factory management", () => {
 		const c = cli(h);
 		await c.run("config strict.allowPaths src/gen/**");
 		await c.run("preset strict");
-		expect(h.notes.at(-1)).toBe("factory: applied preset strict (project): level strict · strict.gateBash true · widget true");
+		expect(h.notes.at(-1)).toBe("factory: applied preset strict (project): level strict · strict.gateBash true · other settings kept");
 		expect(h.factory.config.effective).toMatchObject({ level: "strict", widget: true, stopGate: true, strict: { gateBash: true, allowPaths: ["src/gen/**"] } });
 		await c.run("preset strict");
 		expect(h.notes.at(-1)).toContain("nothing changed");

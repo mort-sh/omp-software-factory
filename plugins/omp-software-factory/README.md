@@ -80,7 +80,7 @@ and come from your symbol preset; the separator is ` · `, or ` - ` in the ascii
 | `bd` not on `PATH`, or no Beads database. | `▲ factory: setup required · run /factory setup` |
 | `bd` failing or hanging. | `✘ factory: bd error` |
 
-The widget is off by default. With `"widget": true` it shows below the editor while the level is not `off` and `bd` is
+The widget is on by default (`"widget": false` hides it). It shows below the editor while the level is not `off` and `bd` is
 healthy; while setup is required it shows `software factory · setup required` and `run /factory setup` instead.
 Its header rule reads `software factory · <level> · N claimed · N ready · M blocked`, with `M blocked` only when `M` is
 above zero and `stale` appended when the data is old. Under the header, one row per bead claimed by this session
@@ -235,7 +235,7 @@ already holds the chord (an omp keybinding, a reserved key, another extension), 
 | Preset | `level` | `strict.gateBash` | `stopGate` | `widget` |
 |---|---|---|---|---|
 | `relaxed` | `nudge` | `false` | `false` | `false` |
-| `default` | `nudge` | `false` | `true` | `false` |
+| `default` | `nudge` | `false` | `true` | `true` |
 | `strict` | `strict` | `true` | `true` | `true` |
 
 Presets, built-in and user alike, set exactly these four keys; `strict.allowPaths`, `inject.readyLimit`, `shortcut` and
@@ -311,7 +311,7 @@ Two plain JSON files. Project values win over global values, key by key (scripts
   "inject": { "readyLimit": 7 },
   "stopGate": true,
   "shortcut": "alt+shift+s",
-  "widget": false,
+  "widget": true,
   "scripts": {
     "test": { "command": "bun test", "check": true }
   }
@@ -326,7 +326,7 @@ Two plain JSON files. Project values win over global values, key by key (scripts
 | `inject.readyLimit` | number | `7` | How many ready beads to show the agent. |
 | `stopGate` | `true`, `false` | `true` | Ask the agent to close its beads before stopping. |
 | `shortcut` | a chord, or `""` | `"alt+shift+s"` | Chord that cycles the project level. `""` disables it. Changing it needs a restart. |
-| `widget` | `true`, `false` | `false` | Show claimed beads and the top three ready beads below the editor (see [the widget](#the-status-line-and-widget)). |
+| `widget` | `true`, `false` | `true` | Show claimed beads and the top three ready beads below the editor (see [the widget](#the-status-line-and-widget)). |
 | `scripts` | `{ "<name>": { "command": "…", "check": true } }` | none | Named shell commands for `/factory run`; checks are listed to the agent. A project script replaces a global one of the same name. |
 | `presets` | global file only: `{ "<name>": { "level": …, "strict": { "gateBash": … }, "stopGate": …, "widget": … } }` | none | User presets (see [Presets](#presets)). |
 

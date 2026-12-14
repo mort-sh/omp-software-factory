@@ -47,7 +47,7 @@ export const DEFAULTS: FactoryConfig = {
 	inject: { readyLimit: 7 },
 	stopGate: true,
 	shortcut: "alt+shift+s",
-	widget: false,
+	widget: true,
 	scripts: {},
 };
 
@@ -431,7 +431,7 @@ export const BUILTIN_PRESETS: readonly Preset[] = [
 	{
 		name: "default",
 		builtin: true,
-		summary: "nudge, stop gate on, no bash gate, no widget",
+		summary: "nudge, stop gate and widget on, no bash gate",
 		values: { level: DEFAULTS.level, strict: { gateBash: DEFAULTS.strict.gateBash }, stopGate: DEFAULTS.stopGate, widget: DEFAULTS.widget },
 	},
 	{
