@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.6.3 - 2026-12-14
+
 - In a project without Beads the factory now shows one small hint, `run /factory setup for beads software-factory`, in the status line. The widget box and the "Beads is not set up" warning at session start are gone.
 
 ## 0.6.2 - 2026-12-14
