@@ -54,7 +54,7 @@ describe("widget", () => {
 			const widget = createWidget();
 			widget.update(busy);
 			const rows = screenOf(() => widget.factory(), width);
-			// top edge + claimed + 3 ready + "… 1 more ready" + bottom edge
+			// top edge + claimed + 3 ready + "… 1 more ready" + bottom edge (screenOf drops the blank gap row)
 			expect(rows).toHaveLength(7);
 			expect(rows[0]).toContain("software");
 			expect(rows[0]).toStartWith("╭");
@@ -71,6 +71,19 @@ describe("widget", () => {
 		const rows = screenOf(() => widget.factory(), 80);
 		expect(rows).toHaveLength(3);
 		expect(rows[1]).toMatch(/^│ \S.*no ready beads\s*│$/);
+	});
+
+	test("a blank row sits above the box, so it never touches the widget stacked above", () => {
+		const widget = createWidget();
+		widget.update(busy);
+		const term = paint(widget.factory(), 80);
+		try {
+			const screen = term.screen();
+			expect(screen[0]?.trim()).toBe("");
+			expect(screen[1]).toStartWith("╭");
+		} finally {
+			term.dispose();
+		}
 	});
 
 	test("an update repaints the mounted widget; no remount needed", () => {

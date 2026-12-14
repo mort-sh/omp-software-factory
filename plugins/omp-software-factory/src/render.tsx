@@ -130,10 +130,14 @@ export function widgetNode(view: Accessor<WidgetView | undefined>): JSXNode {
 		const current = view();
 		return current ? widgetContent(current, themeGlyphs(currentTheme()), cells) : undefined;
 	});
+	// One blank row first: the host gives below-prompt widgets no gap, and the box would touch the widget above it.
 	return (
-		<card head={() => content()?.header ?? []} tone={() => content()?.tone}>
-			<Index each={() => content()?.rows ?? []}>{row => line(row)}</Index>
-		</card>
+		<col>
+			<text text=" " />
+			<card head={() => content()?.header ?? []} tone={() => content()?.tone}>
+				<Index each={() => content()?.rows ?? []}>{row => line(row)}</Index>
+			</card>
+		</col>
 	);
 }
 

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A blank row now separates the widget's box from the widget above it (omp-worktrunk-extension's worktree list).
+
 ## 0.6.0 - 2026-12-14
 
 - Beads data now syncs on its own: the main session runs `bd dolt push` (adding the Dolt remote from git `origin` when there is none, and pulling once when the remote moved on), commits changed tracked `.beads/` files as `chore(beads): sync .beads`, and pushes that commit when it is all the branch has to push. The new `sync` setting (on by default) turns it off; `/factory status` shows the last sync.
