@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.5.0 - 2026-12-14
+
 - The widget below the editor is now on by default, and the `default` preset turns it on. Set `"widget": false` to hide it.
 - The factory now gives `bd` up to 15 seconds per command by default (instead of 5), so integration runs on newer omp builds are less likely to report `bd timed out` during startup checks.
 
