@@ -363,14 +363,18 @@ when the agent stops, and at session start unless the project synced in the last
 1. Runs `bd dolt push`. With no Dolt remote yet, it first adds one from git `origin`
    (`bd dolt remote add origin git+https://…` or `git+ssh://…`) and so records `sync.remote` in `.beads/config.yaml`.
    When the remote has newer data, it runs `bd dolt pull` and pushes once more.
-2. Commits the changed git-tracked files under `.beads/` (`chore(beads): sync .beads`) with a pathspec commit: other
+2. With `export.auto` on (the project keeps a JSONL export such as `.beads/issues.jsonl` in git), runs
+   `bd export -o <export.path>` first: bd's own export waits out `export.interval` (60 seconds by default) between
+   writes, so the file could otherwise miss the latest ones. With it off, no JSONL is written.
+3. Commits the changed git-tracked files under `.beads/` (`chore(beads): sync .beads`) with a pathspec commit: other
    staged work stays staged, and your git hooks run. It skips a detached HEAD, a merge, rebase, cherry-pick or revert in
    progress, and conflicted `.beads/` files. Ignored files are never added.
-3. Pushes that commit (never forced) only when the branch tracks an upstream, is not behind it, and has nothing else
+4. Pushes that commit (never forced) only when the branch tracks an upstream, is not behind it, and has nothing else
    to push. Otherwise the commit waits for your next `git push`.
 
 A project with no Dolt remote and no git `origin` has nothing to push to and is skipped. One omp process syncs a
-project at a time; the others try again a little later. Subagents never sync. A failure shows as `sync failed` in the
+project at a time; the others try again a little later. If omp quits in the middle of a sync, the next session start
+takes over its lock and syncs again. Subagents never sync. A failure shows as `sync failed` in the
 status line and in `/factory status`; with `debug` on it also pops up once. `/factory config sync false` turns it off.
 
 <p align="center">

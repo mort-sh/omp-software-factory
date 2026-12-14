@@ -162,7 +162,7 @@ function acquireLock(file: string, staleMs: number): string | undefined {
 		} catch (error) {
 			if ((error as NodeJS.ErrnoException).code !== "EEXIST") return undefined;
 			try {
-				if (Date.now() - fs.statSync(file).mtimeMs < staleMs) return undefined;
+				if (holderAlive(file) && Date.now() - fs.statSync(file).mtimeMs < staleMs) return undefined;
 				fs.rmSync(file, { force: true });
 			} catch {
 				return undefined;
@@ -170,6 +170,28 @@ function acquireLock(file: string, staleMs: number): string | undefined {
 		}
 	}
 	return undefined;
+}
+
+/**
+ * Whether the process named in a lock (`pid:random`) may still be running. The lock lives in this machine's agent
+ * dir, so the pid is local; a holder that quit mid-sync leaves its lock behind, and waiting out `staleMs` for it
+ * would skip every sync in between.
+ */
+function holderAlive(file: string): boolean {
+	let pid: number;
+	try {
+		pid = Number.parseInt(fs.readFileSync(file, "utf8").split(":")[0] ?? "", 10);
+	} catch {
+		return false;
+	}
+	if (!Number.isSafeInteger(pid) || pid <= 0) return true;
+	try {
+		process.kill(pid, 0);
+		return true;
+	} catch (error) {
+		// EPERM: alive, owned by someone else.
+		return (error as NodeJS.ErrnoException).code !== "ESRCH";
+	}
 }
 
 function releaseLock(file: string, token: string): void {
@@ -196,6 +218,8 @@ export class BeadsSync {
 	#state: SyncState = {};
 	/** The failure last popped up (debug only), so one reason pops up once. */
 	#noticed: string | undefined;
+	/** Shutdown came with writes the running sync started too early to include: its record keeps `pending`. */
+	#pendingAfterRun = false;
 
 	constructor(host: SyncHost, options: SyncOptions = {}) {
 		this.#host = host;
@@ -282,10 +306,14 @@ export class BeadsSync {
 		return this.#dirty ? this.run() : undefined;
 	}
 
-	/** The process is going away: drop the timer; unsynced writes are left for the next session start. */
+	/**
+	 * The process is going away: drop the timer; unsynced writes, and a sync still running (it may be cut off before
+	 * it pushes), are left for the next session start.
+	 */
 	shutdown(): void {
 		this.#clearTimer();
-		if (!this.#dirty || !this.enabled) return;
+		if (!(this.#dirty || this.#running) || !this.enabled) return;
+		if (this.#running && this.#dirty) this.#pendingAfterRun = true;
 		this.#dirty = false;
 		const file = this.paths().state;
 		try {
@@ -353,6 +381,7 @@ export class BeadsSync {
 				state.lastSuccess = now;
 			}
 			if (result.waiting) state.commitWaiting = true;
+			if (this.#pendingAfterRun) state.pending = true;
 			this.#record(files.state, state);
 			if (result.pulled) void this.#host.refresh();
 			const { waiting: _waiting, pulled: _pulled, ...outcome } = result;
@@ -427,6 +456,15 @@ export class BeadsSync {
 			}
 		}
 
+		if (inRepo) {
+			// bd's own auto-export lags writes by up to `export.interval`; commit the issues as they are now.
+			const target = await bd.autoExportPath();
+			if (!target.ok) problems.push(`bd config get export.auto failed: ${target.reason}`);
+			else if (target.data !== undefined) {
+				const exported = await bd.exportTo(path.resolve(beadsDir, target.data));
+				if (!exported.ok) problems.push(`bd export failed: ${exported.reason}`);
+			}
+		}
 		const gitResult = inRepo ? await this.#commit(git, beadsDir) : NO_GIT;
 		if (gitResult.problem) problems.push(gitResult.problem);
 		return {

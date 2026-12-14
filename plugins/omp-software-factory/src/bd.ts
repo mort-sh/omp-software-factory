@@ -586,6 +586,39 @@ export class BdAdapter {
 		return { ok: true, data: remotes };
 	}
 
+	/**
+	 * Where bd's auto-export writes the issues (`export.path`, relative to the Beads dir), or undefined while
+	 * `export.auto` is off: then the project keeps no JSONL and the sync writes none.
+	 */
+	async autoExportPath(): Promise<BdResult<string | undefined>> {
+		const value = async (key: string): Promise<BdResult<string>> => {
+			const result = await this.run(["config", "get", key]);
+			if (!result.ok) return result;
+			return { ok: true, data: isRecord(result.data) && typeof result.data.value === "string" ? result.data.value.trim() : "" };
+		};
+		const auto = await value("export.auto");
+		if (!auto.ok) return auto;
+		if (auto.data !== "true") return { ok: true, data: undefined };
+		const file = await value("export.path");
+		if (!file.ok) return file;
+		return { ok: true, data: file.data || "issues.jsonl" };
+	}
+
+	/**
+	 * `bd export -o <file>`: the issues as JSONL, the same content bd's auto-export writes. bd throttles that
+	 * auto-export (`export.interval`, 60s by default), so a file written by it can miss the latest writes.
+	 */
+	async exportTo(file: string): Promise<BdResult> {
+		try {
+			const result = await this.#exec(this.#bin, ["export", "-o", file], { cwd: this.#cwd, timeout: this.#timeout });
+			if (result.killed) return { ok: false, reason: "bd export timed out" };
+			if (result.code !== 0) return { ok: false, reason: shortReason(`${result.stderr}\n${result.stdout}`.trim()) || `bd export exited with code ${result.code}` };
+			return { ok: true, data: undefined };
+		} catch (error) {
+			return { ok: false, reason: error instanceof Error ? error.message : String(error) };
+		}
+	}
+
 	/** `bd dolt remote add <name> <url>`: bd also records it as `sync.remote` in `.beads/config.yaml`. */
 	async doltAddRemote(name: string, url: string): Promise<BdResult> {
 		return this.run(["dolt", "remote", "add", name, url]);

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A project that keeps bd's JSONL export in git (`export.auto`) now gets every write in the sync commit: bd's own export waits 60 seconds between writes, so the commit could miss the latest beads. The sync now runs `bd export` first.
+- If omp quits in the middle of a Beads sync, the next session no longer waits five minutes for the lock and skips syncing in the meantime. It takes the lock over and syncs again.
+
 ## 0.6.1 - 2026-12-14
 
 - A blank row now separates the widget's box from the widget above it (omp-worktrunk-extension's worktree list).

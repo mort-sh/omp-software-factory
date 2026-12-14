@@ -29,6 +29,11 @@ interface Repo {
 	remotes: { name: string; url: string }[];
 	/** Answers to successive `bd dolt push` calls; ok once these run out. */
 	pushes: ExecLikeResult[];
+	/** `bd dolt push` never returns (the process quits in the middle of it). */
+	pushHangs?: boolean;
+	/** `bd config get` answers (`export.auto`, `export.path`); unset keys answer like bd's defaults. */
+	config: Record<string, string>;
+	exportResult: ExecLikeResult;
 	pull: ExecLikeResult;
 	/** `refs/heads/main`, or undefined for a detached HEAD. */
 	head?: string;
@@ -64,6 +69,8 @@ beforeEach(() => {
 		log: "",
 		commit: ok(),
 		gitPush: ok(),
+		config: {},
+		exportResult: ok("Exported 2 issues to issues.jsonl"),
 	};
 });
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -91,8 +98,14 @@ const exec: ExecLike = async (command, args) => {
 	calls.push(line);
 	if (line === "bd dolt remote list --json") return ok(JSON.stringify(repo.remotes));
 	if (args[0] === "dolt" && args[1] === "remote" && args[2] === "add") return ok(JSON.stringify({ name: args[3], url: args[4] }));
+	if (line === "bd dolt push" && repo.pushHangs) return new Promise<never>(() => { });
 	if (line === "bd dolt push") return repo.pushes.shift() ?? ok("Pushing to Dolt remote...\nPush complete.");
 	if (line === "bd dolt pull") return repo.pull;
+	if (args[0] === "config" && args[1] === "get" && args[2]) {
+		const defaults: Record<string, string> = { "export.auto": "false", "export.path": "issues.jsonl" };
+		return ok(JSON.stringify({ key: args[2], value: repo.config[args[2]] ?? defaults[args[2]] ?? "" }));
+	}
+	if (args[0] === "export") return repo.exportResult;
 	return ok("[]");
 };
 
@@ -206,6 +219,23 @@ describe("git step", () => {
 		expect(factory.sync.summary()).toEqual({ state: "ok", agoMs: 0 });
 	});
 
+	test("a project that tracks bd's JSONL export gets it refreshed before the commit; others get none", async () => {
+		const { factory } = make();
+		await factory.sync.run();
+		expect(calls.some(c => c.startsWith("bd export"))).toBe(false);
+
+		calls = [];
+		repo.config = { "export.auto": "true", "export.path": "beads.jsonl" };
+		await factory.sync.run();
+		const exportAt = calls.indexOf(`bd export -o ${path.join(beadsDir, "beads.jsonl")}`);
+		expect(exportAt).toBeGreaterThan(-1);
+		expect(exportAt).toBeLessThan(calls.indexOf("git status --porcelain -- ."));
+
+		repo.exportResult = failed("Error: failed to create output file: permission denied");
+		const outcome = await factory.sync.run();
+		expect(outcome).toMatchObject({ kind: "done", pushed: true, problem: "bd export failed: Error: failed to create output file: permission denied" });
+	});
+
 	test("the user's own unpushed commits leave the sync commit for their next push", async () => {
 		repo.status = " M .beads/issues.jsonl";
 		repo.counts = "0\t2";
@@ -288,17 +318,48 @@ describe("when the sync runs", () => {
 		}
 	});
 
-	test("a lock held by another process skips the run; a stale one is taken over", async () => {
+	test("a lock held by a live process skips the run; a stale one is taken over", async () => {
 		const { factory } = make();
 		const { lock } = factory.sync.paths();
 		fs.mkdirSync(path.dirname(lock), { recursive: true });
-		fs.writeFileSync(lock, "999:other");
+		fs.writeFileSync(lock, `${process.pid}:other`);
 		expect(await factory.sync.run()).toEqual({ kind: "skipped", why: "locked" });
 		expect(calls).toEqual([]);
 		const old = new Date(Date.now() - 10 * 60_000);
 		fs.utimesSync(lock, old, old);
 		expect(await factory.sync.run()).toMatchObject({ kind: "done", pushed: true });
 		expect(fs.existsSync(lock)).toBe(false);
+	});
+
+	test("a fresh lock left by a process that is gone (omp quit mid-sync) is taken over at once", async () => {
+		const { factory } = make();
+		const { lock } = factory.sync.paths();
+		fs.mkdirSync(path.dirname(lock), { recursive: true });
+		const gone = Bun.spawnSync(["true"]).pid;
+		fs.writeFileSync(lock, `${gone}:quit`);
+		expect(await factory.sync.run()).toMatchObject({ kind: "done", pushed: true });
+		expect(fs.existsSync(lock)).toBe(false);
+	});
+
+	test("quitting while a sync runs leaves it pending: the next session start syncs despite a recent success", async () => {
+		const first = make().factory;
+		await first.sync.run();
+		// The next push never finishes: omp quits in the middle of it.
+		repo.pushHangs = true;
+		void first.sync.run();
+		await Promise.resolve();
+		expect(first.sync.running).toBe(true);
+		first.sync.shutdown();
+		repo.pushHangs = false;
+		// The quitting process took its lock with it.
+		const { lock } = first.sync.paths();
+		fs.writeFileSync(lock, `${Bun.spawnSync(["true"]).pid}:quit`);
+
+		calls = [];
+		const next = make().factory;
+		next.sync.start();
+		await fire(next);
+		expect(doltCalls()).toContain("bd dolt push");
 	});
 
 	test("writes are debounced into one sync", async () => {
