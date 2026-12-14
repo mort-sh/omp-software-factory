@@ -19,7 +19,7 @@ import {
 	type SettingValue,
 } from "./config.ts";
 
-export type Topic = "level" | "status" | "setup" | "config" | "preset" | "script" | "run" | "help";
+export type Topic = "level" | "status" | "setup" | "config" | "preset" | "script" | "run" | "debug" | "help";
 
 export type ParsedCommand =
 	| { kind: "hub" }
@@ -40,6 +40,8 @@ export type ParsedCommand =
 	| { kind: "script-add"; name: string; command: string; check: boolean; scope: Scope }
 	| { kind: "script-remove"; name: string; scope: Scope }
 	| { kind: "run"; name: string }
+	/** `on` undefined: flip the value in effect. */
+	| { kind: "debug"; on?: boolean; scope: Scope }
 	| { kind: "error"; message: string; topic?: Topic };
 
 /** Names the parser and completion need beyond the static grammar. */
@@ -77,12 +79,14 @@ const SUBCOMMANDS: readonly Subcommand[] = [
 	{ name: "preset", topic: "preset", summary: "apply, save or delete a preset" },
 	{ name: "script", topic: "script", summary: "list, add or remove scripts" },
 	{ name: "run", topic: "run", summary: "run a script" },
+	{ name: "debug", topic: "debug", summary: "pop up bd problems as notices (toggle, or on|off)" },
 	{ name: "help", topic: "help", summary: "short help, or help <topic>" },
 ];
 
 const SUBCOMMAND_NAMES = SUBCOMMANDS.map(s => s.name);
-const TOPICS: readonly Topic[] = ["level", "status", "setup", "config", "preset", "script", "run", "help"];
+const TOPICS: readonly Topic[] = ["level", "status", "setup", "config", "preset", "script", "run", "debug", "help"];
 const CONFIG_VERBS = ["unset", "add", "remove"];
+const DEBUG_WORDS: Readonly<Record<string, boolean>> = { on: true, off: false, true: true, false: false };
 const PRESET_VERBS = ["save", "delete"];
 const SCRIPT_VERBS = ["add", "remove"];
 
@@ -95,6 +99,7 @@ const FLAGS: Record<Topic, readonly string[]> = {
 	preset: ["--global"],
 	script: ["--global"],
 	run: [],
+	debug: ["--global"],
 	help: [],
 };
 const SCRIPT_ADD_FLAGS = ["--check", "--global"];
@@ -114,6 +119,7 @@ const TOPIC_HELP: Readonly<Record<Topic, string>> = {
 	preset: "apply, save and delete presets",
 	script: "add, remove and list scripts",
 	run: "run a script",
+	debug: "bd problem notices",
 	help: "the short help",
 };
 
@@ -179,7 +185,8 @@ const USAGE: Record<Topic, readonly string[]> = {
 		"/factory run <name>                                         run a script and show its output",
 	],
 	run: ["/factory run <name>   run a script in the project directory and show its output and exit status"],
-	help: ["/factory help [<topic>]   topics: level, status, setup, config, preset, script, run"],
+	debug: ["/factory debug [on|off] [--global]   pop up bd problems as notices (no argument: toggle; --global: the global file)"],
+	help: ["/factory help [<topic>]   topics: level, status, setup, config, preset, script, run, debug"],
 };
 
 const DETAILS: Record<Topic, readonly string[]> = {
@@ -206,6 +213,10 @@ const DETAILS: Record<Topic, readonly string[]> = {
 		"--check marks a check: the agent is told to run checks before closing a bead.",
 	],
 	run: ["Runs from the project directory with a 10 minute timeout. Scripts: /factory script."],
+	debug: [
+		"Off (default): bd problems show only in the status line (factory: bd error); /factory status has the detail.",
+		"On: they also pop up as warnings, with bd's error message. Same as /factory config debug true|false.",
+	],
 	help: [],
 };
 
@@ -219,7 +230,8 @@ export function overviewText(): string {
 		"  settings  /factory config [<key> [<value>]] [--global]",
 		"  presets   /factory preset [<name>] [--global]",
 		"  scripts   /factory script · /factory run <name>",
-		"Details: /factory help <level|status|setup|config|preset|script|run>",
+		"  debug     /factory debug [on|off] [--global]",
+		"Details: /factory help <level|status|setup|config|preset|script|run|debug>",
 	].join("\n");
 }
 
@@ -447,6 +459,15 @@ export function parseCommand(args: string, catalog: Catalog = BASE_CATALOG): Par
 			if (typeof name !== "string") return name;
 			return unexpected(rest[1], "run") ?? { kind: "run", name };
 		}
+		case "debug": {
+			const [word, extra] = rest;
+			if (word === undefined) return { kind: "debug", scope };
+			const lower = word.toLowerCase();
+			// Typed text: `constructor` and friends must not read through the prototype.
+			const on = Object.hasOwn(DEBUG_WORDS, lower) ? DEBUG_WORDS[lower] : undefined;
+			if (on === undefined) return error(unknown("debug value", word, ["on", "off"]), "debug");
+			return unexpected(extra, "debug") ?? { kind: "debug", on, scope };
+		}
 	}
 }
 
@@ -519,6 +540,17 @@ function candidates(words: readonly string[], catalog: Catalog): { values: Candi
 			return none;
 		case "run":
 			return words.length === 1 ? { values: scriptCandidates(catalog), flags: [] } : none;
+		case "debug":
+			if (words.length === 1) {
+				return {
+					values: [
+						{ value: "on", description: "pop up bd problems as notices" },
+						{ value: "off", description: "bd problems only in the status line" },
+					],
+					flags: FLAGS.debug,
+				};
+			}
+			return words.length === 2 ? { values: [], flags: FLAGS.debug } : none;
 		default:
 			return none;
 	}

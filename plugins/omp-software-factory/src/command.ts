@@ -36,6 +36,7 @@ import { renderOutputMessage, showPanel } from "./render.tsx";
 import { type Factory, OUTPUT_MESSAGE } from "./state.ts";
 import {
 	alreadySetUpText,
+	bdErrorNotice,
 	displayPath,
 	briefValue,
 	changeText,
@@ -615,6 +616,13 @@ async function dispatch(ctx: ExtensionCommandContext, factory: Factory, parsed: 
 			const run = await factory.runScript(parsed.name);
 			const { text, ok } = scriptRunText(run);
 			post(ctx, runDetails(run), text, ok ? "info" : "error");
+			break;
+		}
+		case "debug": {
+			const on = parsed.on ?? !factory.config.effective.debug;
+			report(ctx, setSetting(factory, "debug", on, parsed.scope));
+			// Turning it on mid-problem shows the problem the status line has been summarising.
+			if (factory.config.effective.debug && factory.bd.health === "error") say(ctx, bdErrorNotice(factory.bd.lastError), "warning");
 			break;
 		}
 		case "error":

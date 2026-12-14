@@ -369,7 +369,8 @@ export class Factory {
 				this.reconcileSnapshot(this.bd.snapshot);
 				this.updateUi();
 				if (result.ok) notify(`factory: installed bd${this.bd.version ? ` v${this.bd.version}` : ""} ${result.data.replace(/^Install /, "")}.`, "info");
-				else notify(`factory: could not install bd: ${result.reason}. ${INSTALL_HINT}, then run /factory status.`, "error");
+				// The status line shows the setup state; the failure detail pops up only with /factory debug.
+				else if (this.config.effective.debug) notify(`factory: could not install bd: ${result.reason}. ${INSTALL_HINT}, then run /factory status.`, "error");
 				this.announceRepair();
 			},
 			() => undefined,

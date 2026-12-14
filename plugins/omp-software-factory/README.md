@@ -178,6 +178,7 @@ In print, JSON and RPC modes `/factory` prints the status and the short help, an
 | `/factory <off\|nudge\|strict> [--global]` | Sets the level for this project, or with `--global` the global default. |
 | `/factory reset` | Drops the project level and inherits the global one. |
 | `/factory status` | Re-checks `bd` (so a `bd` installed mid-session is picked up), then opens the control panel on Overview. In other modes it prints the same facts as text. |
+| `/factory debug [on\|off] [--global]` | Without a value, flips the `debug` setting. Off (the default), `bd` problems show only in the status line (`factory: bd error`, or `setup required` after a failed `bd` install); on, they also pop up as warnings with `bd`'s error message. Turning it on while `bd` is failing shows that warning at once. |
 
 The shortcut `alt+shift+s` cycles `off → nudge → strict` for the project. Changes apply immediately; no restart is
 needed.
@@ -327,6 +328,7 @@ Two plain JSON files. Project values win over global values, key by key (scripts
 | `stopGate` | `true`, `false` | `true` | Ask the agent to close its beads before stopping. |
 | `shortcut` | a chord, or `""` | `"alt+shift+s"` | Chord that cycles the project level. `""` disables it. Changing it needs a restart. |
 | `widget` | `true`, `false` | `true` | Show claimed beads and the top three ready beads below the editor (see [the widget](#the-status-line-and-widget)). |
+| `debug` | `true`, `false` | `false` | Pop up `bd` problems (failing or hanging `bd`, a failed `bd bootstrap` or `bd` install) as notices. Off, only the status line shows them. `/factory debug` flips it. |
 | `scripts` | `{ "<name>": { "command": "…", "check": true } }` | none | Named shell commands for `/factory run`; checks are listed to the agent. A project script replaces a global one of the same name. |
 | `presets` | global file only: `{ "<name>": { "level": …, "strict": { "gateBash": … }, "stopGate": …, "widget": … } }` | none | User presets (see [Presets](#presets)). |
 
@@ -358,7 +360,7 @@ Embedded-mode `bd` is single-writer. For heavy parallel fan-out, initialize Bead
 | Symptom | Cause and fix |
 |---|---|
 | Status shows `factory: setup required · run /factory setup`. | `bd` is not on `PATH`, or the project has no `.beads/`. Run `/factory setup`; it shows how to install Beads and runs `bd init`. |
-| Status shows `factory: bd error`. | `bd` is failing or hanging. Run `/factory status` to see the last error. Enforcement is paused meanwhile. |
+| Status shows `factory: bd error`. | `bd` is failing or hanging. Run `/factory status` to see the last error, or `/factory debug on` to have it pop up. Enforcement is paused meanwhile. |
 | Nothing happens after install. | Fully restart omp. |
 | Edit blocked in `strict`. | Claim a bead (`bd update <id> --claim` or `factory_claim`), or press `alt+shift+s` to change level. |
 | The shortcut moves the cursor a word instead of cycling the level. | An older config still sets `"shortcut": "alt+shift+f"`. Without the kitty keyboard protocol or modifyOtherKeys (for example in tmux), the terminal sends `ESC F`, which omp reads as `alt+right`. Remove the key or set `alt+shift+s`. |

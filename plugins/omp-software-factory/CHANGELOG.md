@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `bd` problems (`bd is not responding …; enforcement is paused`, a failed `bd bootstrap`, a failed `bd` install) no longer pop up as warnings; the status line's `factory: bd error` (or `setup required`) carries them. `/factory debug [on|off] [--global]`, or the new `debug` setting, brings the pop-ups back.
+
 ## 0.5.0 - 2026-12-14
 
 - The widget below the editor is now on by default, and the `default` preset turns it on. Set `"widget": false` to hide it.

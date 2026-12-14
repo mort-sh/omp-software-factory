@@ -42,6 +42,7 @@ function host(
 	options: {
 		level?: string;
 		widget?: boolean;
+		debug?: boolean;
 		mode?: string;
 		kind?: "main" | "sub";
 		bin?: string;
@@ -51,9 +52,9 @@ function host(
 		shortcutConflict?: FactoryOptions["shortcutConflict"];
 	} = {},
 ): Host {
-	if (options.level || options.widget !== undefined) {
+	if (options.level || options.widget !== undefined || options.debug !== undefined) {
 		fs.mkdirSync(path.join(dir, ".omp"), { recursive: true });
-		fs.writeFileSync(path.join(dir, ".omp", "software-factory.json"), JSON.stringify({ level: options.level, widget: options.widget }));
+		fs.writeFileSync(path.join(dir, ".omp", "software-factory.json"), JSON.stringify({ level: options.level, widget: options.widget, debug: options.debug }));
 	}
 	const env: Record<string, string> = { FAKE_BD_DIR: dir, FAKE_BD_MODE: "ok" };
 	const entries: any[] = [];
@@ -258,13 +259,21 @@ describe("failure drills", () => {
 			expect((await edit(h)).block).toBe(true);
 		});
 	}
-	test("bd disappearing at session start degrades with a single notice", async () => {
+	test("bd failing at session start shows only in the status line unless debug is on", async () => {
 		const h = host({ level: "strict" });
 		h.env.FAKE_BD_MODE = "fail";
 		await h.fire("session_start");
 		await h.fire("session_switch");
-		expect(h.notes.filter(n => n.includes("not responding"))).toHaveLength(1);
+		expect(h.notes).toEqual([]);
+		expect(h.status.get("software-factory")).toBe("factory: bd error");
 		expect(await edit(h)).toBeUndefined();
+	});
+	test("with debug on, bd failing at session start pops up a single notice", async () => {
+		const h = host({ level: "strict", debug: true });
+		h.env.FAKE_BD_MODE = "fail";
+		await h.fire("session_start");
+		await h.fire("session_switch");
+		expect(h.notes.filter(n => n.includes("not responding"))).toHaveLength(1);
 	});
 	test("a fresh clone's missing database is bootstrapped at session start instead of pausing enforcement", async () => {
 		const h = host({ level: "strict" });
@@ -615,6 +624,26 @@ function fakeExec(state: { installed: boolean; brew?: boolean }, calls: string[]
 		throw new Error(`spawn ${command} ENOENT`);
 	};
 }
+
+describe("/factory debug", () => {
+	test("toggles the project setting; turning it on mid-error pops up the bd problem the status line summarised", async () => {
+		const h = host({ level: "strict" });
+		h.env.FAKE_BD_MODE = "fail";
+		await h.fire("session_start");
+		expect(h.notes).toEqual([]);
+		const c = cli(h);
+		await c.run("debug");
+		expect(h.factory.config.project.debug).toBe(true);
+		expect(h.notes.filter(n => n.includes("not responding"))).toHaveLength(1);
+		await c.run("debug off");
+		expect(h.factory.config.project.debug).toBe(false);
+		expect(h.notes.filter(n => n.includes("not responding"))).toHaveLength(1);
+		await c.run("debug on --global");
+		expect(h.factory.config.global.debug).toBe(true);
+		// The project's explicit off still wins.
+		expect(h.factory.config.effective.debug).toBe(false);
+	});
+});
 
 const CANCELLED = "factory: setup cancelled; nothing was created. Run /factory setup to start again.";
 

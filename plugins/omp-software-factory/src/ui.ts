@@ -249,6 +249,11 @@ export function statusReport(input: ReportInput): string {
 export const SETUP_NOTICE = "factory: Beads is not set up in this project. Run /factory setup to set it up.";
 export const INSTALL_HINT = "Install Beads with `brew install beads` or `npm install -g @beads/bd`";
 
+/** The bd-error popup. Only with `debug` on; otherwise the status line's `bd error` carries it. */
+export function bdErrorNotice(lastError: string | undefined): string {
+	return `factory: bd is not responding (${lastError ?? "unknown error"}); enforcement is paused.`;
+}
+
 /** A setting's value as the user would type it. */
 export function formatValue(value: SettingValue | undefined): string {
 	if (value === undefined) return "(unset)";

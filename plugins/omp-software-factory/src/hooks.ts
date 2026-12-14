@@ -13,7 +13,7 @@ import {
 	reconcileBdCommand,
 	WIDGET_PLACED_CHANNEL,
 } from "./state.ts";
-import { SETUP_NOTICE } from "./ui.ts";
+import { bdErrorNotice, SETUP_NOTICE } from "./ui.ts";
 
 const REFRESH_INTERVAL_MS = 60_000;
 const MAX_STOP_NAGS = 2;
@@ -93,8 +93,9 @@ export function registerHooks(pi: ExtensionAPI, factory: Factory): void {
 			if (factory.setupRequired && factory.level !== "off" && !factory.isSubagent && once(`setup:${factory.cwd}`)) {
 				ctx.ui.notify(SETUP_NOTICE, "warning");
 			}
-			if (factory.bd.health === "error" && factory.level !== "off" && !factory.isSubagent && once(`error:${factory.cwd}`)) {
-				ctx.ui.notify(`factory: bd is not responding (${factory.bd.lastError ?? "unknown error"}); enforcement is paused.`, "warning");
+			// The status line always says `bd error`; the popup is for /factory debug.
+			if (factory.config.effective.debug && factory.bd.health === "error" && factory.level !== "off" && !factory.isSubagent && once(`error:${factory.cwd}`)) {
+				ctx.ui.notify(bdErrorNotice(factory.bd.lastError), "warning");
 			}
 			if (!factory.intervalStarted) {
 				factory.intervalStarted = true;

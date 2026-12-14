@@ -80,6 +80,15 @@ describe("parseCommand", () => {
 		expect(parse("run test")).toEqual({ kind: "run", name: "test" });
 		expect(parseCommand("run test", BASE_CATALOG)).toMatchObject({ message: expect.stringContaining("no scripts yet") });
 	});
+	test("debug: bare toggles; on/off/true/false set; anything else is an error", () => {
+		expect(parse("debug")).toEqual({ kind: "debug", scope: "project" });
+		expect(parse("Debug ON --global")).toEqual({ kind: "debug", on: true, scope: "global" });
+		expect(parse("debug false")).toEqual({ kind: "debug", on: false, scope: "project" });
+		expect(parse("debug constructor")).toMatchObject({ kind: "error", topic: "debug" });
+		expect(parse("debug onn")).toMatchObject({ message: 'unknown debug value "onn". Did you mean "on"?' });
+		expect(parse("debug on extra")).toMatchObject({ message: 'unexpected argument "extra".' });
+		expect(parse("help debug")).toEqual({ kind: "help", topic: "debug" });
+	});
 	test("unknown words name the closest match and point at the right usage", () => {
 		expect(parse("stauts")).toEqual({ kind: "error", message: 'unknown subcommand "stauts". Did you mean "status"?', topic: undefined });
 		expect(parse("config gatebash true")).toMatchObject({ message: 'unknown key "gatebash". Did you mean "strict.gateBash"?', topic: "config" });
@@ -136,7 +145,9 @@ describe("completeArgs", () => {
 		expect(items("strict ")).toEqual([["--global", "the global file (every project) instead of this project"]]);
 	});
 	test("every position: subcommands, keys, values, presets, scripts and flags", () => {
-		expect(labels("")).toEqual(["status", "off", "nudge", "strict", "reset", "setup", "config", "preset", "script", "run", "help"]);
+		expect(labels("")).toEqual(["status", "off", "nudge", "strict", "reset", "setup", "config", "preset", "script", "run", "debug", "help"]);
+		expect(labels("debug ")).toEqual(["on", "off", "--global"]);
+		expect(labels("debug on ")).toEqual(["--global"]);
 		expect(labels("s")).toEqual(["status", "strict", "setup", "script"]);
 		expect(labels("setup ")).toEqual(["--yes", "--stealth"]);
 		expect(labels("setup --yes ")).toEqual(["--stealth"]);
