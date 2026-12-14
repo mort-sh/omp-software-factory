@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.6.1 - 2026-12-14
+
 - A blank row now separates the widget's box from the widget above it (omp-worktrunk-extension's worktree list).
 
 ## 0.6.0 - 2026-12-14
