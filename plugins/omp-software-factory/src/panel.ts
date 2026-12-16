@@ -873,7 +873,7 @@ export function setupView(state: SetupState, data: PanelData, spinner: string, g
 		database: `This project has no Beads database. Setup runs bd init --skip-agents in ${data.cwd}. Stealth mode keeps .beads/ out of git.`,
 		level:
 			data.levelSource === "default"
-				? "The factory is off until you pick a level. How strict should it be in this project? The choice is written to the project layer."
+				? "The factory is off until you pick a level. How strict should the factory be in this project? The choice is written to the project layer."
 				: "How strict should the factory be in this project? The choice is written to the project layer.",
 		done: state.done ?? "Setup complete.",
 	};
