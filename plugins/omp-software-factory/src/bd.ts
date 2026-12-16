@@ -243,14 +243,6 @@ const BOOTSTRAP_TIMEOUT_MS = 60_000;
 /** After a failed `bd bootstrap`, the next automatic attempt waits this long (one refresh interval). */
 const REPAIR_RETRY_MS = 60_000;
 const REASON_MAX = 120;
-/** `bd dolt push` and `pull` go over the network. */
-export const DOLT_NETWORK_TIMEOUT_MS = 60_000;
-
-/** A configured Dolt remote. */
-export interface DoltRemote {
-	name: string;
-	url: string;
-}
 
 /** A bd failure as one short line for people: bd's own messages can span lines and carry lock details. */
 export function shortReason(text: string): string {
@@ -577,15 +569,6 @@ export class BdAdapter {
 		return this.run(["dep", "add", child, blocker]);
 	}
 
-	/** The Dolt remotes `bd dolt remote list` reports (name and URL). */
-	async doltRemotes(): Promise<BdResult<DoltRemote[]>> {
-		const result = await this.run(["dolt", "remote", "list"]);
-		if (!result.ok) return result;
-		const list = Array.isArray(result.data) ? result.data : isRecord(result.data) && Array.isArray(result.data.remotes) ? result.data.remotes : [];
-		const remotes = list.filter(isRecord).flatMap(r => (typeof r.name === "string" && r.name ? [{ name: r.name, url: typeof r.url === "string" ? r.url : "" }] : []));
-		return { ok: true, data: remotes };
-	}
-
 	/**
 	 * Where bd's auto-export writes the issues (`export.path`, relative to the Beads dir), or undefined while
 	 * `export.auto` is off: then the project keeps no JSONL and the sync writes none.
@@ -614,27 +597,6 @@ export class BdAdapter {
 			if (result.killed) return { ok: false, reason: "bd export timed out" };
 			if (result.code !== 0) return { ok: false, reason: shortReason(`${result.stderr}\n${result.stdout}`.trim()) || `bd export exited with code ${result.code}` };
 			return { ok: true, data: undefined };
-		} catch (error) {
-			return { ok: false, reason: error instanceof Error ? error.message : String(error) };
-		}
-	}
-
-	/** `bd dolt remote add <name> <url>`: bd also records it as `sync.remote` in `.beads/config.yaml`. */
-	async doltAddRemote(name: string, url: string): Promise<BdResult> {
-		return this.run(["dolt", "remote", "add", name, url]);
-	}
-
-	/**
-	 * `bd dolt push` or `bd dolt pull` (both print text, not JSON) with a network-sized timeout. A failure carries bd's
-	 * whole output, so the caller can tell a push the remote rejected (it moved on) from any other failure.
-	 */
-	async dolt(sub: "push" | "pull", timeoutMs: number = DOLT_NETWORK_TIMEOUT_MS): Promise<BdResult<string>> {
-		try {
-			const result = await this.#exec(this.#bin, ["dolt", sub], { cwd: this.#cwd, timeout: timeoutMs });
-			const text = `${result.stderr}\n${result.stdout}`.trim();
-			if (result.killed) return { ok: false, reason: `bd dolt ${sub} timed out` };
-			if (result.code !== 0) return { ok: false, reason: text || `bd dolt ${sub} exited with code ${result.code}` };
-			return { ok: true, data: result.stdout.trim() };
 		} catch (error) {
 			return { ok: false, reason: error instanceof Error ? error.message : String(error) };
 		}

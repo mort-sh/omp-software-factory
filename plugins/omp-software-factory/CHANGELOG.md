@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The automatic Beads sync no longer pushes anything. It still commits `.beads/` changes, but it no longer runs `bd dolt push` or `bd dolt pull`, adds a Dolt remote, or runs `git push`. The commit waits for your own `git push`, and `/factory status` shows when one is waiting.
+
 ## 0.6.3 - 2026-12-14
 
 - In a project without Beads the factory now shows one small hint, `run /factory setup for beads software-factory`, in the status line. The widget box and the "Beads is not set up" warning at session start are gone.
