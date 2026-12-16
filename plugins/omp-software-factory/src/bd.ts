@@ -196,6 +196,12 @@ export const INSTALLERS: readonly Installer[] = [
 ];
 export const INSTALL_TIMEOUT_MS = 10 * 60_000;
 
+/** The command line an installer runs, by its label; installers put bd on PATH for every project. */
+export function installCommand(label: string): string | undefined {
+	const installer = INSTALLERS.find(i => i.label === label);
+	return installer ? [installer.command, ...installer.args].join(" ") : undefined;
+}
+
 /**
  * Where `name` lives when omp's PATH misses it: omp started from a GUI or a non-login shell,
  * or bd was just installed by Homebrew, npm or `go install`. Existing files only, in search order.

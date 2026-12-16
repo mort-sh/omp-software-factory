@@ -46,7 +46,7 @@ export interface PartialConfig {
 export const CONFIG_FILE = "software-factory.json";
 
 export const DEFAULTS: FactoryConfig = {
-	level: "nudge",
+	level: "off",
 	strict: { allowPaths: [".beads/**", "AGENTS.md", "docs/**"], gateBash: false },
 	inject: { readyLimit: 7 },
 	stopGate: true,
@@ -452,7 +452,7 @@ export const BUILTIN_PRESETS: readonly Preset[] = [
 		name: "default",
 		builtin: true,
 		summary: "nudge, stop gate and widget on, no bash gate",
-		values: { level: DEFAULTS.level, strict: { gateBash: DEFAULTS.strict.gateBash }, stopGate: DEFAULTS.stopGate, widget: DEFAULTS.widget },
+		values: { level: "nudge", strict: { gateBash: DEFAULTS.strict.gateBash }, stopGate: DEFAULTS.stopGate, widget: DEFAULTS.widget },
 	},
 	{
 		name: "strict",

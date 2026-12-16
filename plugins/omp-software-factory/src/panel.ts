@@ -5,7 +5,7 @@
  * render.tsx wires these to signals and pi-tui nodes; what an action does to the project lives behind
  * {@link PanelActions} (command.ts).
  */
-import type { BdHealth } from "./bd.ts";
+import { type BdHealth, installCommand } from "./bd.ts";
 import type { Level, Scope, Setting, SettingKey, SettingValue, Source } from "./config.ts";
 import {
 	codePoints,
@@ -828,8 +828,12 @@ export function setupOptions(step: SetupStep, data: PanelData, installers: reado
 			return [CHECK_AGAIN, ...installers];
 		case "database":
 			return [INIT, INIT_STEALTH];
-		case "level":
-			return [`keep ${data.level}`, "off", "nudge", "strict", ...data.presets.map(p => `preset ${p.name}`)];
+		case "level": {
+			const presets = data.presets.map(p => `preset ${p.name}`);
+			// Never chosen: the factory is off by default, and setup is where it gets turned on.
+			if (data.levelSource === "default") return ["nudge", "strict", "off", ...presets];
+			return [`keep ${data.level}`, "off", "nudge", "strict", ...presets];
+		}
 		case "done":
 			return [OPEN_PANEL, CLOSE];
 	}
@@ -865,14 +869,24 @@ export function setupView(state: SetupState, data: PanelData, spinner: string, g
 	});
 	const installable = state.options.some(o => o.startsWith("Install with"));
 	const explain: Record<SetupStep, string> = {
-		binary: `Beads (bd) is not installed. Install it in a terminal (brew install beads, or npm install -g @beads/bd) and check again${installable ? ", or let setup run an installer found on this machine" : ""}.`,
+		binary: `Beads (bd) is not installed. Install it in a terminal (brew install beads, or npm install -g @beads/bd) and check again${installable ? ", or pick an installer found on this machine. Each one installs bd globally and runs only after you confirm" : ""}.`,
 		database: `This project has no Beads database. Setup runs bd init --skip-agents in ${data.cwd}. Stealth mode keeps .beads/ out of git.`,
-		level: "How strict should the factory be in this project? The choice is written to the project layer.",
+		level:
+			data.levelSource === "default"
+				? "The factory is off until you pick a level. How strict should it be in this project? The choice is written to the project layer."
+				: "How strict should the factory be in this project? The choice is written to the project layer.",
 		done: state.done ?? "Setup complete.",
 	};
 	// Level and preset choices carry what they do, in one aligned column.
+	const installHelp = (option: string): string | undefined => {
+		const command = installCommand(option);
+		return command ? `global install: ${command}` : undefined;
+	};
 	const helpOf = (option: string): string | undefined =>
-		LEVEL_HELP[option] ?? (option.startsWith("keep ") ? "leave the level as it is" : undefined) ?? (option.startsWith("preset ") ? data.presets.find(p => p.name === option.slice(7))?.summary : undefined);
+		LEVEL_HELP[option] ??
+		(option.startsWith("keep ") ? "leave the level as it is" : undefined) ??
+		(option.startsWith("preset ") ? data.presets.find(p => p.name === option.slice(7))?.summary : undefined) ??
+		installHelp(option);
 	const optionWidth = Math.max(0, ...state.options.filter(o => helpOf(o) !== undefined).map(o => measure(o)));
 	const options = state.options.map((option, i) => {
 		const help = helpOf(option);

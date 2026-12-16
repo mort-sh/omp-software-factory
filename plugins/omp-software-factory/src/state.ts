@@ -8,7 +8,7 @@ import { type LayerChange, type Level, type LoadedConfig, layerPath, loadConfig,
 import { bdInvocations } from "./gate.ts";
 import type { WidgetMount } from "./render.tsx";
 import { BeadsSync, type SyncOptions } from "./sync.ts";
-import { type Glyphs, INSTALL_HINT, type ScriptRun, type ShortcutConflictInfo, statusText, type WidgetView, widgetLines } from "./ui.ts";
+import { type Glyphs, INSTALL_OFFER, type ScriptRun, type ShortcutConflictInfo, statusText, type WidgetView, widgetLines } from "./ui.ts";
 
 export const NAMESPACE = "io.github.mort-sh.omp-software-factory";
 export const STATE_ENTRY = `${NAMESPACE}.state`;
@@ -401,33 +401,17 @@ export class Factory {
 	}
 
 	/**
-	 * A beads-enabled project (`.beads/` found) on a machine without bd: install bd in the background,
-	 * then detect again (which also bootstraps a missing database). At most once per process. Never throws.
+	 * A beads-enabled project (`.beads/` found) on a machine without bd: point to `/factory setup`, whose guided
+	 * install runs a global installer only after the user picks and confirms it. Nothing installs on its own.
+	 * At most once per process. Never throws.
 	 */
-	autoInstall(): void {
+	offerInstall(): void {
 		if (this.bd.health !== "no-binary" || !this.bd.beadsDir || this.isSubagent || this.level === "off" || !once("install-bd")) return;
-		const notify = (text: string, tone: "info" | "error") => {
-			try {
-				this.ctx?.ui.notify(text, tone);
-			} catch {
-				// a closed UI must not break the install
-			}
-		};
-		notify("factory: this project uses Beads but bd is not installed; installing it now…", "info");
-		const install = this.bd.install();
-		this.updateUi();
-		void install.then(
-			result => {
-				this.detected = true;
-				this.reconcileSnapshot(this.bd.snapshot);
-				this.updateUi();
-				if (result.ok) notify(`factory: installed bd${this.bd.version ? ` v${this.bd.version}` : ""} ${result.data.replace(/^Install /, "")}.`, "info");
-				// The status line shows the setup state; the failure detail pops up only with /factory debug.
-				else if (this.config.effective.debug) notify(`factory: could not install bd: ${result.reason}. ${INSTALL_HINT}, then run /factory status.`, "error");
-				this.announceRepair();
-			},
-			() => undefined,
-		);
+		try {
+			this.ctx?.ui.notify(INSTALL_OFFER, "info");
+		} catch {
+			// a closed UI must not break the session
+		}
 	}
 
 	/** Tell the user, once, that detection repaired the database on its own. Never throws. */

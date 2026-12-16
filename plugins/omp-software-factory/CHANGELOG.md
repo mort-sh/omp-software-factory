@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The factory is now off by default. Running `/factory` before a level is chosen opens setup at the level step, with `nudge` first, and the choice is saved to the project. `bd` is no longer installed on its own: a Beads project without `bd` gets one notice pointing to `/factory setup`, where each installer shows the global command it runs and runs only after you confirm it.
+
 ## 0.6.3 - 2026-12-14
 
 - In a project without Beads the factory now shows one small hint, `run /factory setup for beads software-factory`, in the status line. The widget box and the "Beads is not set up" warning at session start are gone.

@@ -15,8 +15,11 @@ import {
 	type PanelKeys,
 	type PanelLine,
 	route,
+	type PanelData,
 	scrollWindow,
 	setupBindings,
+	setupOptions,
+	setupView,
 	tabLabels,
 	unsetChangesEffect,
 } from "../src/panel.ts";
@@ -195,5 +198,41 @@ describe("the line editor", () => {
 		expect(start.before).toBe("");
 		expect(start.left).toBe(false);
 		expect(start.right).toBe(true);
+	});
+});
+
+describe("setup", () => {
+	const data = (extra: Partial<PanelData> = {}): PanelData => ({
+		level: "off",
+		levelSource: "default",
+		health: "ready",
+		claimed: [],
+		readyCount: 0,
+		blockedCount: 0,
+		stale: false,
+		settings: [],
+		presets: [{ name: "strict", builtin: true, summary: "strict, bash gate" } as PanelData["presets"][number]],
+		scripts: [],
+		projectPath: "/p/.omp/software-factory.json",
+		globalPath: "/g/software-factory.json",
+		cwd: "/p",
+		...extra,
+	});
+	const plain = (view: ReturnType<typeof setupView>) => [...view.head, ...view.body].map(l => l.row.map(s => s.t).join("")).join("\n");
+
+	test("a level never chosen offers nudge first, with no keep: the factory is off until setup turns it on", () => {
+		expect(setupOptions("level", data(), [])).toEqual(["nudge", "strict", "off", "preset strict"]);
+		expect(plain(setupView({ step: "level", options: setupOptions("level", data(), []), selected: 0, stealth: false }, data(), "*"))).toContain("The factory is off until you pick a level");
+	});
+	test("a chosen level keeps its keep option first", () => {
+		expect(setupOptions("level", data({ level: "strict", levelSource: "project" }), [])).toEqual(["keep strict", "off", "nudge", "strict", "preset strict"]);
+	});
+	test("each installer shows the global command it runs, and that it runs only after a confirm", () => {
+		const d = data({ health: "no-binary" });
+		const options = setupOptions("binary", d, ["Install with Homebrew", "Install with npm"]);
+		const text = plain(setupView({ step: "binary", options, selected: 0, stealth: false }, d, "*"));
+		expect(text).toContain("global install: brew install beads");
+		expect(text).toContain("global install: npm install -g @beads/bd");
+		expect(text).toContain("runs only after you confirm");
 	});
 });

@@ -138,6 +138,9 @@ async function project(options: { beads?: boolean; installed?: boolean; config?:
 		fs.mkdirSync(path.join(dir, ".omp"));
 		fs.writeFileSync(projectConfigPath(dir), JSON.stringify(options.config));
 	}
+	// The factory is off by default; the global layer turns it on.
+	fs.mkdirSync(path.join(dir, "agent"));
+	fs.writeFileSync(globalConfigPath(path.join(dir, "agent")), JSON.stringify({ level: "nudge" }));
 	const state = { installed: options.installed !== false, calls: [] as string[] };
 	const factory = new Factory({ agentDir: path.join(dir, "agent"), cwd: dir, exec: fakeExec(state) });
 	await factory.bd.detect();
@@ -276,7 +279,7 @@ describe("panel", () => {
 		const { factory } = await project({ config: { scripts: { test: { command: "echo hi", check: true } } } });
 		const text = open(factory).screen();
 		const ok = currentTheme().symbols.symbol("status.success");
-		expect(text).toContain(`level    ${ok} nudge from default`);
+		expect(text).toContain(`level    ${ok} nudge from global`);
 		expect(text).toContain(`bd       ${ok} ready v1.3.4`);
 		expect(text).toContain("queue    0 ready · 0 blocked");
 		expect(text).toContain("scripts  1 · 1 check");

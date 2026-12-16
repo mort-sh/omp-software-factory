@@ -125,7 +125,7 @@ describe("Factory claims", () => {
 	});
 	test("setLevel writes the right layer and applies immediately", () => {
 		const f = make();
-		expect(f.level).toBe("nudge");
+		expect(f.level).toBe("off");
 		f.setLevel("global", "strict");
 		expect(f.level).toBe("strict");
 		f.setLevel("project", "off");

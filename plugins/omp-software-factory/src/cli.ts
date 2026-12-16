@@ -191,8 +191,8 @@ const USAGE: Record<Topic, readonly string[]> = {
 
 const DETAILS: Record<Topic, readonly string[]> = {
 	level: [
-		"  off     inert apart from /factory",
-		"  nudge   inject bead state, remind once per turn on unclaimed edits, never block (default)",
+		"  off     inert apart from /factory (default)",
+		"  nudge   inject bead state, remind once per turn on unclaimed edits, never block",
 		"  strict  block file edits until this session holds a claimed bead",
 		`The shortcut (${DEFAULTS.shortcut} unless changed) cycles the project level.`,
 	],

@@ -89,7 +89,7 @@ export function registerHooks(pi: ExtensionAPI, factory: Factory): void {
 			factory.pruneClaims(factory.bd.snapshot);
 			factory.updateUi();
 			factory.announceRepair();
-			factory.autoInstall();
+			factory.offerInstall();
 			if (fresh) factory.sync.start();
 
 			// The status line always says `bd error`; the popup is for /factory debug.

@@ -282,6 +282,7 @@ export function statusReport(input: ReportInput): string {
 // ---------------------------------------------------------------------------
 
 export const INSTALL_HINT = "Install Beads with `brew install beads` or `npm install -g @beads/bd`";
+export const INSTALL_OFFER = "factory: this project uses Beads but bd is not installed. Run /factory setup to install it; nothing installs until you confirm.";
 
 /** The bd-error popup. Only with `debug` on; otherwise the status line's `bd error` carries it. */
 export function bdErrorNotice(lastError: string | undefined): string {

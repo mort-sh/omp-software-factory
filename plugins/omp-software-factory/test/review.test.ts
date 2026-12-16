@@ -122,6 +122,6 @@ describe("I4: unparseable config is never overwritten", () => {
 		expect(fs.readFileSync(file, "utf8")).toBe(original);
 		const loaded = loadConfig(path.join(dir, "agent"), dir);
 		expect(loaded.errors).toHaveLength(1);
-		expect(loaded.effective.level).toBe("nudge");
+		expect(loaded.effective.level).toBe("off");
 	});
 });
