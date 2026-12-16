@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Installing bd now finds Go: the factory checked for it with `go --version`, which Go rejects, so the Go installer was never offered or used.
+
 ## 0.6.3 - 2026-12-14
 
 - In a project without Beads the factory now shows one small hint, `run /factory setup for beads software-factory`, in the status line. The widget box and the "Beads is not set up" warning at session start are gone.
