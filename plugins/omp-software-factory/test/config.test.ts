@@ -142,11 +142,15 @@ describe("scripts, sources and presets", () => {
 		expect(inheritedSetting(loaded, "project", "strict.allowPaths")).toEqual(["g/**"]);
 		expect(inheritedSetting(loaded, "global", "strict.allowPaths")).toEqual(DEFAULTS.strict.allowPaths);
 	});
-	test("the default preset matches a fresh config; applying strict makes it match instead", () => {
+	test("the default preset matches a fresh config turned on at nudge; applying strict makes it match instead", () => {
 		const agentDir = path.join(tmp, "agent");
 		const cwd = path.join(tmp, "proj");
 		const named = (name: string) => BUILTIN_PRESETS.find(p => p.name === name)!;
 		let loaded = loadConfig(agentDir, cwd);
+		// Off by default: no preset matches until a level is chosen.
+		expect(listPresets(loaded).filter(p => presetMatches(p, loaded.effective)).map(p => p.name)).toEqual([]);
+		writeLayer(projectConfigPath(cwd), [[["level"], "nudge"]]);
+		loaded = loadConfig(agentDir, cwd);
 		expect(listPresets(loaded).filter(p => presetMatches(p, loaded.effective)).map(p => p.name)).toEqual(["default"]);
 		writeLayer(projectConfigPath(cwd), presetChanges(named("strict")));
 		loaded = loadConfig(agentDir, cwd);

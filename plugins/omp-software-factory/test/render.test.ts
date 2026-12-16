@@ -138,9 +138,6 @@ async function project(options: { beads?: boolean; installed?: boolean; config?:
 		fs.mkdirSync(path.join(dir, ".omp"));
 		fs.writeFileSync(projectConfigPath(dir), JSON.stringify(options.config));
 	}
-	// The factory is off by default; the global layer turns it on.
-	fs.mkdirSync(path.join(dir, "agent"));
-	fs.writeFileSync(globalConfigPath(path.join(dir, "agent")), JSON.stringify({ level: "nudge" }));
 	const state = { installed: options.installed !== false, calls: [] as string[] };
 	const factory = new Factory({ agentDir: path.join(dir, "agent"), cwd: dir, exec: fakeExec(state) });
 	await factory.bd.detect();
@@ -276,10 +273,10 @@ describe("panel", () => {
 
 	test("the overview: level with its layer, bd, queue, preset, scripts, files relative to the project", async () => {
 		unicode();
-		const { factory } = await project({ config: { scripts: { test: { command: "echo hi", check: true } } } });
+		const { factory } = await project({ config: { level: "nudge", scripts: { test: { command: "echo hi", check: true } } } });
 		const text = open(factory).screen();
 		const ok = currentTheme().symbols.symbol("status.success");
-		expect(text).toContain(`level    ${ok} nudge from global`);
+		expect(text).toContain(`level    ${ok} nudge from project`);
 		expect(text).toContain(`bd       ${ok} ready v1.3.4`);
 		expect(text).toContain("queue    0 ready · 0 blocked");
 		expect(text).toContain("scripts  1 · 1 check");
@@ -449,7 +446,7 @@ describe("panel", () => {
 
 	test("presets: opens on the one in effect; the line below previews what applying the selected one changes", async () => {
 		unicode();
-		const { factory, readProject } = await project({ config: { strict: { allowPaths: ["src/gen/**"] } } });
+		const { factory, readProject } = await project({ config: { level: "nudge", strict: { allowPaths: ["src/gen/**"] } } });
 		const { term, screen } = open(factory, { tab: "presets" });
 		expect(screen()).toContain(`❯ ${currentTheme().symbols.symbol("status.success")} default`);
 		expect(screen()).toContain("default matches the current settings");
@@ -462,7 +459,7 @@ describe("panel", () => {
 	});
 
 	test("saving a preset says global in the field, re-prompts on a bad name; deleting asks first", async () => {
-		const { dir, factory } = await project();
+		const { dir, factory } = await project({ config: { level: "nudge" } });
 		const { term, screen } = open(factory, { tab: "presets" });
 		term.press("s");
 		expect(screen()).toContain("name for a new global preset (every project):");
