@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { ExecLike } from "../src/bd.ts";
-import { registerCommand } from "../src/command.ts";
+import { registerCommand, toggleReadyList } from "../src/command.ts";
 import { globalConfigPath } from "../src/config.ts";
 import { registerHooks } from "../src/hooks.ts";
 import type { WidgetMount } from "../src/render.tsx";
@@ -111,6 +111,29 @@ const edit = (h: Host, p = "src/a.ts") => h.fire("tool_call", { toolName: "write
 const bash = (h: Host, command: string, text = "", isError = false) =>
 	h.fire("tool_result", { toolName: "bash", toolCallId: "t", input: { command }, content: [{ type: "text", text }], isError });
 const settle = () => new Promise(r => setTimeout(r, 150));
+
+describe("ready list fold", () => {
+	test("the widget gets the ready limit and expand key from config; the expand key unfolds and folds the list", async () => {
+		writeJson(dir, "ready.json", [bead("fk-1"), bead("fk-2")]);
+		fs.mkdirSync(path.join(dir, ".omp"), { recursive: true });
+		fs.writeFileSync(path.join(dir, ".omp", "software-factory.json"), JSON.stringify({ widgetReadyLimit: 1, expandShortcut: "alt+shift+x" }));
+		const h = host();
+		await h.fire("session_start");
+		expect(h.views.at(-1)).toMatchObject({ readyLimit: 1, expanded: false, expandKey: "alt+shift+x" });
+		toggleReadyList(h.ctx as any, h.factory);
+		expect(h.views.at(-1)?.expanded).toBe(true);
+		toggleReadyList(h.ctx as any, h.factory);
+		expect(h.views.at(-1)?.expanded).toBe(false);
+	});
+	test("with no expand key the view names none", async () => {
+		writeJson(dir, "ready.json", [bead("fk-1")]);
+		fs.mkdirSync(path.join(dir, ".omp"), { recursive: true });
+		fs.writeFileSync(path.join(dir, ".omp", "software-factory.json"), JSON.stringify({ expandShortcut: "" }));
+		const h = host();
+		await h.fire("session_start");
+		expect(h.views.at(-1)?.expandKey).toBeUndefined();
+	});
+});
 
 describe("session start + injection", () => {
 	test("fresh session injects protocol and ready queue once, then only on change", async () => {

@@ -58,6 +58,13 @@ describe("sanitize", () => {
 			strict: { allowPaths: ["a"] },
 		});
 	});
+	test("widgetReadyLimit keeps whole numbers 0-50 and drops the rest; expandShortcut is trimmed", () => {
+		expect(sanitize({ widgetReadyLimit: 7.9, expandShortcut: " alt+shift+e " })).toEqual({ widgetReadyLimit: 7, expandShortcut: "alt+shift+e" });
+		expect(sanitize({ widgetReadyLimit: 500 })).toEqual({ widgetReadyLimit: 50 });
+		for (const bad of [-1, "3", Number.NaN]) expect(sanitize({ widgetReadyLimit: bad })).toEqual({});
+		expect(resolveConfig({ widgetReadyLimit: 5 }, {}).widgetReadyLimit).toBe(5);
+		expect(resolveConfig({}, {}).widgetReadyLimit).toBe(3);
+	});
 	test("non-objects become empty", () => {
 		expect(sanitize(null)).toEqual({});
 		expect(sanitize([1])).toEqual({});
@@ -179,18 +186,24 @@ test("nextLevel cycles off -> nudge -> strict -> off", () => {
 	expect(nextLevel("strict")).toBe("off");
 });
 
-describe("default shortcut", () => {
+describe("default shortcuts", () => {
 	// Legacy terminals (tmux, Terminal.app, anything without the kitty protocol) send Alt+Shift+<letter> as
 	// ESC + the uppercase letter; pi-tui reads ESC B and ESC F as Alt+Left/Right, so those letters never arrive.
-	test("arrives as the same chord in legacy and kitty/CSI-u encodings, and omp binds nothing to it", () => {
-		const letter = /^alt\+shift\+([a-z])$/.exec(DEFAULTS.shortcut)?.[1];
-		if (!letter) throw new Error(`expected an alt+shift+<letter> default, got ${DEFAULTS.shortcut}`);
-		for (const kitty of [false, true]) {
-			for (const bytes of [`\x1b${letter.toUpperCase()}`, `\x1b[${letter.charCodeAt(0)};4u`, `\x1b[27;4;${letter.toUpperCase().charCodeAt(0)}~`]) {
-				expect(decodeKey(bytes, { kitty, backspaceIsCtrl: false })?.id).toBe(DEFAULTS.shortcut);
+	for (const key of ["shortcut", "expandShortcut"] as const) {
+		test(`${key} arrives as the same chord in legacy and kitty/CSI-u encodings, and omp binds nothing to it`, () => {
+			const chord = DEFAULTS[key];
+			const letter = /^alt\+shift\+([a-z])$/.exec(chord)?.[1];
+			if (!letter) throw new Error(`expected an alt+shift+<letter> default, got ${chord}`);
+			for (const kitty of [false, true]) {
+				for (const bytes of [`\x1b${letter.toUpperCase()}`, `\x1b[${letter.charCodeAt(0)};4u`, `\x1b[27;4;${letter.toUpperCase().charCodeAt(0)}~`]) {
+					expect(decodeKey(bytes, { kitty, backspaceIsCtrl: false })?.id).toBe(chord);
+				}
 			}
-		}
-		expect(Object.values(KeybindingsManager.inMemory().resolvedBindings()).flat()).not.toContain(DEFAULTS.shortcut);
+			expect(Object.values(KeybindingsManager.inMemory().resolvedBindings()).flat()).not.toContain(chord);
+		});
+	}
+	test("the two defaults differ", () => {
+		expect(DEFAULTS.expandShortcut).not.toBe(DEFAULTS.shortcut);
 	});
 });
 

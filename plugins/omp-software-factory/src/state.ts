@@ -308,6 +308,8 @@ export class Factory {
 	intervalStarted = false;
 	/** False until the first bd detection finishes, so the status line never flashes a wrong state. */
 	detected = false;
+	/** The widget lists every ready bead instead of the first `widgetReadyLimit` (this session only). */
+	readyExpanded = false;
 	/** Project directory with symlinks resolved; set at session start, read by the gate. */
 	realCwd: string | undefined;
 	#adopt: { baseline: Set<string>; at: number } | undefined;
@@ -541,7 +543,16 @@ export class Factory {
 			ready: snap.ready,
 			blockedCount: snap.blockedCount,
 			stale: snap.stale,
+			readyLimit: this.config.effective.widgetReadyLimit,
+			expanded: this.readyExpanded,
+			...(this.config.effective.expandShortcut ? { expandKey: this.config.effective.expandShortcut } : {}),
 		};
+	}
+
+	/** Fold or unfold the widget's ready list and repaint. */
+	toggleReadyExpanded(): void {
+		this.readyExpanded = !this.readyExpanded;
+		this.updateUi();
 	}
 
 	/**

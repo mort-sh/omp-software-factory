@@ -110,12 +110,13 @@ export function registerHooks(pi: ExtensionAPI, factory: Factory): void {
 	pi.on("session_start", async (_event, ctx) => {
 		await onSession(ctx, true);
 		try {
-			const shortcut = factory.config.effective.shortcut;
-			if (shortcut && !factory.isSubagent) {
+			for (const key of ["shortcut", "expandShortcut"] as const) {
+				const shortcut = factory.config.effective[key];
+				if (!shortcut || factory.isSubagent) continue;
 				const conflict = pi.getShortcutConflict(shortcut as Parameters<ExtensionAPI["getShortcutConflict"]>[0]);
 				if (conflict && conflict.kind !== "extension" && once(`shortcut:${shortcut}`)) {
 					ctx.ui.notify(
-						`factory: shortcut ${shortcut} is ${conflict.kind === "reserved" ? "reserved" : "already bound"}; change it with /factory config shortcut <chord> (or "" to turn it off), then restart omp.`,
+						`factory: shortcut ${shortcut} is ${conflict.kind === "reserved" ? "reserved" : "already bound"}; change it with /factory config ${key} <chord> (or "" to turn it off), then restart omp.`,
 						"warning",
 					);
 				}
