@@ -15,9 +15,9 @@
 
 An omp extension that pulls work from a Beads dependency graph, requires a claim before files are touched, asks for a
 close or handoff when the agent stops, and carries that state through compaction, `/branch` and resume. It does not
-replace `bd`, keeps no task list of its own, and never bricks a session: until `bd` is installed and the project has a
-`.beads/` database it shows one hint to run `/factory setup` and enforces nothing; if `bd` errors or hangs, it shows one notice
-and stops enforcing.
+replace `bd`, keeps no task list of its own, and never bricks a session. In a workspace with no `.beads/` it draws nothing
+until you run `/factory`, which sets Beads up; until `bd` is installed and the project has a `.beads/` database it shows one
+hint to run `/factory setup` and enforces nothing; if `bd` errors or hangs, it shows one notice and stops enforcing.
 
 | Piece | What it does |
 |---|---|

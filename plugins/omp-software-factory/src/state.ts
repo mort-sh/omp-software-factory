@@ -310,6 +310,8 @@ export class Factory {
 	detected = false;
 	/** The widget lists every ready bead instead of the first `widgetReadyLimit` (this session only). */
 	readyExpanded = false;
+	/** The user ran `/factory` this session: draw the factory's UI even where no `.beads/` was found yet. */
+	summoned = false;
 	/** Project directory with symlinks resolved; set at session start, read by the gate. */
 	realCwd: string | undefined;
 	#adopt: { baseline: Set<string>; at: number } | undefined;
@@ -361,6 +363,16 @@ export class Factory {
 	/** Active means the extension may inject, nudge or block. */
 	get active(): boolean {
 		return this.level !== "off" && this.bd.health === "ready";
+	}
+
+	/** A `.beads/` directory was found (here, above, or at `BEADS_DIR`), whether or not bd is installed. */
+	get usesBeads(): boolean {
+		return this.bd.beadsDir !== undefined;
+	}
+
+	/** The status line and widget show only in a workspace that uses Beads, or once `/factory` ran this session. */
+	get drawsUi(): boolean {
+		return this.usesBeads || this.summoned;
 	}
 
 	/** No `bd` binary or no database: everything waits for `/factory setup`. */
@@ -567,13 +579,15 @@ export class Factory {
 			// omp-lint-ignore TP006 -- pi-tui 19 themes carry glyphs in `symbols`.
 			const symbols = ctx.ui.theme.symbols;
 			const glyphs: Glyphs = key => symbols.symbol(key);
-			// While setup is required the status line's one-line hint is all the factory shows.
-			const shows = this.config.effective.widget && this.level !== "off" && this.active;
+			// Outside a Beads workspace nothing is drawn until `/factory` runs. While setup is required the status
+			// line's one-line hint is all the factory shows.
+			const draws = this.drawsUi;
+			const shows = draws && this.config.effective.widget && this.level !== "off" && this.active;
 			const syncFailed = this.syncProblem !== undefined;
 			// The TUI widget already shows level, claims and the queue: the status row under the prompt is kept for
 			// problems only, so the status line stays right under the prompt.
 			const quiet = shows && ctx.mode === "tui" && this.#widget !== undefined && this.active && !syncFailed && !(this.level === "strict" && this.claimed.size === 0);
-			const status = quiet ? undefined : statusText(this.level, this.bd.health, this.claimedIds, this.bd.snapshot.ready.length, glyphs, syncFailed);
+			const status = !draws || quiet ? undefined : statusText(this.level, this.bd.health, this.claimedIds, this.bd.snapshot.ready.length, glyphs, syncFailed);
 			if (status !== this.#lastStatus) {
 				this.#lastStatus = status;
 				ctx.ui.setStatus(STATUS_KEY, status);

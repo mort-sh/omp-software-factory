@@ -545,6 +545,11 @@ type Post = (ctx: ExtensionCommandContext, details: OutputDetails, text: string,
 async function dispatch(ctx: ExtensionCommandContext, factory: Factory, parsed: ParsedCommand, post: Post): Promise<boolean> {
 	const tui = ctx.mode === "tui";
 	const help = (title: string, text: string) => post(ctx, { kind: "text", title, text }, text);
+	// Any `/factory` command but help or a typo brings the factory's UI out in a workspace without `.beads/`.
+	if (parsed.kind !== "help" && parsed.kind !== "error" && !factory.summoned) {
+		factory.summoned = true;
+		factory.updateUi();
+	}
 	switch (parsed.kind) {
 		case "hub":
 			if (!factory.detected || factory.setupRequired) await factory.redetect();

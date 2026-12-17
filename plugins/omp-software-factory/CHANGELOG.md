@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The factory draws nothing in a workspace without `.beads/` (here, above it, or at `BEADS_DIR`): no status line and no widget. Run `/factory` there to set Beads up, and the status line and widget appear. A workspace that already uses Beads shows them as before, even when `bd` is not installed yet.
 - New settings `widgetReadyLimit` (default 3) and `expandShortcut` (default `alt+shift+r`): the first sets how many ready beads the widget lists before `… N more ready`, and the key shows every ready bead, then folds them again.
 
 ## 0.7.0 - 2026-12-17

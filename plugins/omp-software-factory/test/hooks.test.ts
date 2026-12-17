@@ -170,13 +170,16 @@ describe("session start + injection", () => {
 		h.factory.setLevel("project", "strict");
 		expect((await h.fire("before_agent_start", { reason: "prompt" })).message.content).toContain("[software-factory: strict]");
 	});
-	test("no bd and no database are one state: a one-line status hint, no widget, no notice, one agent note, no enforcement", async () => {
+	test("no bd and no database are one state: nothing drawn until /factory, no notice, one agent note, no enforcement", async () => {
 		fs.rmSync(path.join(dir, ".beads"), { recursive: true });
 		for (const bin of [undefined, path.join(dir, "no-such-bd")]) {
 			resetRegistryForTests();
 			const h = host({ level: "strict", bin });
 			await h.fire("session_start");
 			await h.fire("session_start");
+			expect(h.status.get("software-factory")).toBeUndefined();
+			h.factory.summoned = true;
+			h.factory.updateUi();
 			expect(h.status.get("software-factory")).toBe("run /factory setup for beads software-factory");
 			expect(h.notes).toEqual([]);
 			expect(h.widgets.every(w => w.content === undefined)).toBe(true);
@@ -192,7 +195,27 @@ describe("session start + injection", () => {
 		const off = host({ level: "off" });
 		await off.fire("session_start");
 		expect(off.notes).toEqual([]);
+		expect(off.status.get("software-factory")).toBeUndefined();
+		off.factory.summoned = true;
+		off.factory.updateUi();
 		expect(off.status.get("software-factory")).toBe("factory: off");
+	});
+	test("a workspace with .beads/ draws the status line without /factory, even before bd is installed", async () => {
+		const h = host({ level: "nudge", bin: path.join(dir, "no-such-bd") });
+		await h.fire("session_start");
+		expect(h.factory.usesBeads).toBe(true);
+		expect(h.factory.summoned).toBe(false);
+		expect(h.status.get("software-factory")).toBe("run /factory setup for beads software-factory");
+	});
+	test("leaving a Beads workspace takes the status line and widget down", async () => {
+		writeJson(dir, "ready.json", [bead("fk-1")]);
+		const h = host({ mode: "rpc" });
+		await h.fire("session_start");
+		expect(h.status.get("software-factory")).toBeDefined();
+		fs.rmSync(path.join(dir, ".beads"), { recursive: true });
+		await h.factory.redetect();
+		expect(h.status.get("software-factory")).toBeUndefined();
+		expect(h.widgets.at(-1)?.content).toBeUndefined();
 	});
 });
 
@@ -721,12 +744,20 @@ describe("/factory setup", () => {
 		expect(h.notes.at(-1)).toBe(CANCELLED);
 		expect(fs.existsSync(path.join(dir, ".beads"))).toBe(false);
 	});
+	test("/factory help leaves a workspace without .beads/ undrawn", async () => {
+		const h = host({ exec: fakeExec({ installed: true }, []), mode: "rpc" });
+		await h.fire("session_start");
+		await cli(h).run("help");
+		expect(h.factory.summoned).toBe(false);
+		expect(h.status.get("software-factory")).toBeUndefined();
+	});
 	test("dialogs (RPC): no bd -> check again -> bd init -> preset; the status line updates at once", async () => {
 		const state = { installed: false };
 		const calls: string[] = [];
 		const h = host({ exec: fakeExec(state, calls), mode: "rpc" });
 		await h.fire("session_start");
-		expect(h.status.get("software-factory")).toBe("run /factory setup for beads software-factory");
+		// No .beads/ here: nothing is drawn until /factory runs.
+		expect(h.status.get("software-factory")).toBeUndefined();
 		const c = cli(h, [
 			() => {
 				state.installed = true; // installed in another terminal meanwhile
@@ -736,6 +767,7 @@ describe("/factory setup", () => {
 			"preset strict",
 		]);
 		await c.run("");
+		expect(h.factory.summoned).toBe(true);
 		expect(c.dialogs.map(d => d.kind)).toEqual(["select", "select", "select"]);
 		expect(c.dialogs[0]?.labels).toEqual(["Check again", "Cancel"]);
 		expect(c.dialogs[1]?.labels).toEqual(["Initialize Beads here", "Initialize in stealth mode", "Cancel"]);
