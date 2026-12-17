@@ -357,7 +357,7 @@ export const SETTINGS: readonly Setting[] = [
 		kind: "boolean",
 		choices: BOOLEAN_CHOICES,
 		accepts: "true or false",
-		summary: "push Beads data (bd dolt push) and commit .beads/ changes automatically",
+		summary: "commit .beads/ changes automatically (never pushes)",
 		restart: false,
 	},
 ];

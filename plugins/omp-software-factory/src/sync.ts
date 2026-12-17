@@ -1,7 +1,7 @@
 /**
- * Automatic Beads sync. Publishes the local Dolt database to its remote (`bd dolt push`, with one pull and retry when
- * the remote moved on), wiring the Dolt remote from git `origin` when there is none, then commits the git-tracked
- * `.beads/` files and pushes that commit only when it is all the branch has to push.
+ * Automatic Beads sync. Commits the git-tracked `.beads/` files (refreshing bd's JSONL export first when the project
+ * keeps one). It never pushes anything, neither git nor Dolt: publishing stays the user's own `git push` and
+ * `bd dolt push`.
  *
  * Main sessions only. One sync at a time per project across every omp process on the machine (a lock file next to a
  * small state file under the agent dir's cache), debounced after bd writes, run in the background, never throws.
@@ -13,15 +13,8 @@ import { type BdAdapter, type ExecLike, type ExecLikeResult, isRecord, shortReas
 import type { Level, LoadedConfig } from "./config.ts";
 import type { SyncSummary } from "./ui.ts";
 
-/** The subject of every commit the sync makes; a branch ahead by only these may be pushed. */
+/** The subject of every commit the sync makes. */
 export const SYNC_COMMIT_MESSAGE = "chore(beads): sync .beads";
-
-/**
- * `bd dolt push` refused because the remote has commits this clone lacks. bd 1.3.4 passes Dolt's git-style message
- * through: `! [rejected]  main -> main (non-fast-forward)`, `hint: Updates were rejected because the tip of your
- * current branch is behind`.
- */
-export const PUSH_REJECTED_RE = /non-fast-forward|\brejected\b|tip of your current branch is behind|fetch first|diverged/i;
 
 const DEBOUNCE_MS = 20_000;
 /** After session start, wait for the session's own bd calls to settle before syncing. */
@@ -33,7 +26,7 @@ const RETRY_MS = 60_000;
 /** A lock older than this was left by a process that died mid-sync. */
 const LOCK_STALE_MS = 5 * 60_000;
 const GIT_TIMEOUT_MS = 15_000;
-/** Commits run the user's git hooks; pushes go over the network. */
+/** Commits run the user's git hooks. */
 const GIT_SLOW_TIMEOUT_MS = 60_000;
 /** `git status --porcelain` codes of unmerged paths. */
 const UNMERGED: ReadonlySet<string> = new Set(["DD", "AU", "UD", "UA", "DU", "AA", "UU"]);
@@ -51,7 +44,6 @@ export interface SyncHost {
 	readonly config: LoadedConfig;
 	readonly ctx: { ui: { notify(message: string, type?: "info" | "warning" | "error"): void } } | undefined;
 	updateUi(): void;
-	refresh(): Promise<void>;
 }
 
 export interface SyncOptions {
@@ -64,8 +56,8 @@ export interface SyncOptions {
 }
 
 export type SyncOutcome =
-	| { kind: "skipped"; why: "disabled" | "locked" | "no-remote" }
-	| { kind: "done"; problem?: string; pushed: boolean; committed: boolean; gitPushed: boolean };
+	| { kind: "skipped"; why: "disabled" | "locked" | "no-git" }
+	| { kind: "done"; problem?: string; committed: boolean };
 
 /** Shared by every process syncing one project. */
 interface SyncState {
@@ -76,29 +68,17 @@ interface SyncState {
 	pending?: boolean;
 	/** A sync commit waits for the user's next git push. */
 	commitWaiting?: boolean;
-	/** Neither a Dolt remote nor a git origin: nothing to push to. */
-	noRemote?: boolean;
+	/** The Beads dir is not in a git repository: nothing to commit to. */
+	noGit?: boolean;
 }
 
 interface GitOutcome {
 	problem?: string;
 	committed: boolean;
-	pushed: boolean;
 	waiting: boolean;
 }
 
-const NO_GIT: GitOutcome = { committed: false, pushed: false, waiting: false };
-
-/** A git remote URL as a Dolt remote URL (`git+https://…`, `git+ssh://…`); undefined for local paths and other schemes. */
-export function doltRemoteUrl(gitUrl: string): string | undefined {
-	const url = gitUrl.trim();
-	if (/^git\+(?:https?|ssh):\/\//i.test(url)) return url;
-	if (/^(?:https?|ssh):\/\//i.test(url)) return `git+${url}`;
-	// scp-style `user@host:org/repo.git`
-	const scp = /^(?:([^@/\s]+)@)?([^:/\s]+):(?!\/)(\S+)$/.exec(url);
-	if (scp) return `git+ssh://${scp[1] ? `${scp[1]}@` : ""}${scp[2]}/${scp[3]}`;
-	return undefined;
-}
+const NO_GIT: GitOutcome = { committed: false, waiting: false };
 
 /** The line of a failed command's output that says what went wrong, shortened. */
 export function failureLine(text: string): string {
@@ -124,7 +104,7 @@ function readState(file: string): SyncState {
 		if (typeof r.problem === "string" && r.problem) state.problem = r.problem;
 		if (r.pending === true) state.pending = true;
 		if (r.commitWaiting === true) state.commitWaiting = true;
-		if (r.noRemote === true) state.noRemote = true;
+		if (r.noGit === true) state.noGit = true;
 		return state;
 	} catch {
 		return {};
@@ -275,13 +255,13 @@ export class BeadsSync {
 		this.#state = readState(this.paths().state);
 		const state = this.#state;
 		if (state.problem) return { state: "failed", reason: state.problem };
-		if (state.noRemote) return { state: "no-remote" };
+		if (state.noGit) return { state: "no-git" };
 		if (state.lastSuccess === undefined) return { state: "never" };
 		return { state: "ok", agoMs: Math.max(0, this.#now() - state.lastSuccess), ...(state.commitWaiting ? { commitWaiting: true } : {}) };
 	}
 
 	/**
-	 * Session start: publish what an earlier session left unsynced (or never pushed), after a short delay. Skipped when
+	 * Session start: commit what an earlier session left unsynced, after a short delay. Skipped when
 	 * any process synced this project in the last `throttleMs`, or failed in the last `retryMs`.
 	 */
 	start(): void {
@@ -308,7 +288,7 @@ export class BeadsSync {
 
 	/**
 	 * The process is going away: drop the timer; unsynced writes, and a sync still running (it may be cut off before
-	 * it pushes), are left for the next session start.
+	 * it commits), are left for the next session start.
 	 */
 	shutdown(): void {
 		this.#clearTimer();
@@ -370,7 +350,7 @@ export class BeadsSync {
 			const result = await this.#sync(beadsDir);
 			const now = this.#now();
 			if (result.kind === "skipped") {
-				this.#record(files.state, { ...(previous.lastSuccess !== undefined ? { lastSuccess: previous.lastSuccess } : {}), lastAttempt: now, noRemote: true });
+				this.#record(files.state, { ...(previous.lastSuccess !== undefined ? { lastSuccess: previous.lastSuccess } : {}), lastAttempt: now, noGit: true });
 				return result;
 			}
 			const state: SyncState = { lastAttempt: now };
@@ -383,8 +363,7 @@ export class BeadsSync {
 			if (result.waiting) state.commitWaiting = true;
 			if (this.#pendingAfterRun) state.pending = true;
 			this.#record(files.state, state);
-			if (result.pulled) void this.#host.refresh();
-			const { waiting: _waiting, pulled: _pulled, ...outcome } = result;
+			const { waiting: _waiting, ...outcome } = result;
 			return outcome;
 		} finally {
 			releaseLock(files.lock, token);
@@ -417,71 +396,33 @@ export class BeadsSync {
 		}
 	}
 
-	async #sync(beadsDir: string): Promise<
-		| { kind: "skipped"; why: "no-remote" }
-		| { kind: "done"; problem?: string; pushed: boolean; committed: boolean; gitPushed: boolean; waiting: boolean; pulled: boolean }
-	> {
+	async #sync(beadsDir: string): Promise<{ kind: "skipped"; why: "no-git" } | { kind: "done"; problem?: string; committed: boolean; waiting: boolean }> {
 		const git = (args: string[], timeout = GIT_TIMEOUT_MS) => this.#exec("git", ["-C", beadsDir, ...args], beadsDir, timeout);
-		const inRepo = (await git(["rev-parse", "--show-toplevel"])).code === 0;
-		const originRun = inRepo ? await git(["remote", "get-url", "origin"]) : undefined;
-		const origin = originRun?.code === 0 ? originRun.stdout.trim() || undefined : undefined;
-		const bd = this.#host.bd;
-		const remotes = await bd.doltRemotes();
-		if (!origin && !(remotes.ok && remotes.data.length > 0)) return { kind: "skipped", why: "no-remote" };
+		if ((await git(["rev-parse", "--show-toplevel"])).code !== 0) return { kind: "skipped", why: "no-git" };
 
 		const problems: string[] = [];
-		let pushed = false;
-		let pulled = false;
-		if (!remotes.ok) problems.push(`bd dolt remote list failed: ${remotes.reason}`);
-		else {
-			let hasRemote = remotes.data.length > 0;
-			const url = hasRemote || !origin ? undefined : doltRemoteUrl(origin);
-			if (url) {
-				const added = await bd.doltAddRemote("origin", url);
-				if (added.ok) hasRemote = true;
-				else problems.push(`bd dolt remote add failed: ${added.reason}`);
-			}
-			if (hasRemote) {
-				let push = await bd.dolt("push");
-				if (!push.ok && PUSH_REJECTED_RE.test(push.reason)) {
-					const pull = await bd.dolt("pull");
-					if (pull.ok) {
-						pulled = true;
-						push = await bd.dolt("push");
-					} else problems.push(`bd dolt pull failed: ${failureLine(pull.reason)}`);
-				}
-				if (push.ok) pushed = true;
-				else if (!PUSH_REJECTED_RE.test(push.reason)) problems.push(`bd dolt push failed: ${failureLine(push.reason)}`);
-				else if (pulled) problems.push("bd dolt push was rejected again after bd dolt pull (the remote keeps moving)");
-			}
+		// bd's own auto-export lags writes by up to `export.interval`; commit the issues as they are now.
+		const bd = this.#host.bd;
+		const target = await bd.autoExportPath();
+		if (!target.ok) problems.push(`bd config get export.auto failed: ${target.reason}`);
+		else if (target.data !== undefined) {
+			const exported = await bd.exportTo(path.resolve(beadsDir, target.data));
+			if (!exported.ok) problems.push(`bd export failed: ${exported.reason}`);
 		}
-
-		if (inRepo) {
-			// bd's own auto-export lags writes by up to `export.interval`; commit the issues as they are now.
-			const target = await bd.autoExportPath();
-			if (!target.ok) problems.push(`bd config get export.auto failed: ${target.reason}`);
-			else if (target.data !== undefined) {
-				const exported = await bd.exportTo(path.resolve(beadsDir, target.data));
-				if (!exported.ok) problems.push(`bd export failed: ${exported.reason}`);
-			}
-		}
-		const gitResult = inRepo ? await this.#commit(git, beadsDir) : NO_GIT;
+		const gitResult = await this.#commit(git, beadsDir);
 		if (gitResult.problem) problems.push(gitResult.problem);
 		return {
 			kind: "done",
 			...(problems.length > 0 ? { problem: problems.join("; ") } : {}),
-			pushed,
 			committed: gitResult.committed,
-			gitPushed: gitResult.pushed,
 			waiting: gitResult.waiting,
-			pulled,
 		};
 	}
 
 	/**
-	 * Commit the tracked `.beads/` changes (a pathspec commit: other staged work stays staged), then push when the
-	 * branch has an upstream, is not behind it, and is ahead only by sync commits. Skips mid-merge, mid-rebase,
-	 * on a detached HEAD and with unmerged `.beads/` paths. Never force-pushes; the user's git hooks run.
+	 * Commit the tracked `.beads/` changes (a pathspec commit: other staged work stays staged). Skips mid-merge,
+	 * mid-rebase, on a detached HEAD and with unmerged `.beads/` paths. The user's git hooks run. Never pushes: a sync
+	 * commit the branch has not pushed yet is reported as waiting for the user's next `git push`.
 	 */
 	async #commit(git: (args: string[], timeout?: number) => Promise<ExecLikeResult>, beadsDir: string): Promise<GitOutcome> {
 		const head = await git(["symbolic-ref", "-q", "HEAD"]);
@@ -503,24 +444,10 @@ export class BeadsSync {
 			committed = true;
 		}
 
-		const upstream = await git(["for-each-ref", "--format=%(upstream:remotename)%09%(upstream:remoteref)", headRef]);
-		const [remote, remoteRef] = upstream.stdout.trim().split("\t");
-		if (upstream.code !== 0 || !remote || !remoteRef) return { committed, pushed: false, waiting: committed };
-		const counts = await git(["rev-list", "--left-right", "--count", "@{u}...HEAD"]);
-		const [behind, ahead] = counts.stdout.trim().split(/\s+/).map(Number);
-		if (counts.code !== 0 || behind === undefined || ahead === undefined || !Number.isFinite(behind) || !Number.isFinite(ahead)) {
-			return { committed, pushed: false, waiting: committed };
-		}
-		if (ahead === 0) return { committed, pushed: false, waiting: false };
+		const upstream = await git(["for-each-ref", "--format=%(upstream:short)", headRef]);
+		if (upstream.code !== 0 || !upstream.stdout.trim()) return { committed, waiting: committed };
 		const log = await git(["log", "--format=%s", "@{u}..HEAD"]);
-		const subjects = lines(log.stdout);
-		const ours = subjects.includes(SYNC_COMMIT_MESSAGE);
-		// The user's own unpushed commits, or a branch behind its upstream: leave the commit for their next push.
-		if (log.code !== 0 || behind > 0 || subjects.length !== ahead || subjects.some(s => s !== SYNC_COMMIT_MESSAGE)) {
-			return { committed, pushed: false, waiting: ours };
-		}
-		const push = await git(["push", remote, `HEAD:${remoteRef}`], GIT_SLOW_TIMEOUT_MS);
-		if (push.code !== 0) return { committed, pushed: false, waiting: true, problem: `git push failed: ${failureLine(push.stderr)}` };
-		return { committed, pushed: true, waiting: false };
+		if (log.code !== 0) return { committed, waiting: committed };
+		return { committed, waiting: lines(log.stdout).includes(SYNC_COMMIT_MESSAGE) };
 	}
 }
