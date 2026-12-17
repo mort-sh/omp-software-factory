@@ -205,7 +205,7 @@ const READ_ONLY_BD_NESTED: Readonly<Record<string, ReadonlySet<string>>> = {
 
 /**
  * Whether a finished bash command may have written Beads data (so it needs syncing). Conservative: anything not
- * recognizably read-only counts, since a needless sync costs one no-op push.
+ * recognizably read-only counts, since a needless sync costs one no-op `git status`.
  */
 export function bdCommandWrites(command: string): boolean {
 	return bdInvocations(command).some(argv => {

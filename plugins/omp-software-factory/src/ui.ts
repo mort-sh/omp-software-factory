@@ -206,10 +206,10 @@ export function widgetLines(view: WidgetView, glyphs: Glyphs = noGlyphs): string
 // /factory status as text (modes without the panel)
 // ---------------------------------------------------------------------------
 
-/** What the automatic Beads sync (`bd dolt push`, then the `.beads/` commit) last did, for `/factory status`. */
+/** What the automatic Beads sync (the `.beads/` commit) last did, for `/factory status`. */
 export type SyncSummary =
 	| { state: "off"; why: string }
-	| { state: "no-remote" }
+	| { state: "no-git" }
 	| { state: "never" }
 	| { state: "running" }
 	| { state: "ok"; agoMs: number; commitWaiting?: boolean }
@@ -228,14 +228,14 @@ export function syncText(sync: SyncSummary): string {
 	switch (sync.state) {
 		case "off":
 			return `off (${sync.why})`;
-		case "no-remote":
-			return "nothing to push to (no Dolt remote or git origin)";
+		case "no-git":
+			return "nothing to commit to (not a git repository)";
 		case "never":
-			return "never pushed";
+			return "never synced";
 		case "running":
 			return "syncing…";
 		case "ok":
-			return `last pushed ${agoText(sync.agoMs)}${sync.commitWaiting ? " · .beads commit waits for your git push" : ""}`;
+			return `last synced ${agoText(sync.agoMs)}${sync.commitWaiting ? " · .beads commit waits for your git push" : ""}`;
 		case "failed":
 			return `failed: ${sync.reason}`;
 	}

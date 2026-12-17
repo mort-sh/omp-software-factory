@@ -341,7 +341,7 @@ Two plain JSON files. Project values win over global values, key by key (scripts
 | `shortcut` | a chord, or `""` | `"alt+shift+s"` | Chord that cycles the project level. `""` disables it. Changing it needs a restart. |
 | `widget` | `true`, `false` | `true` | Show claimed beads and the top three ready beads below the editor (see [the widget](#the-status-line-and-widget)). |
 | `debug` | `true`, `false` | `false` | Pop up `bd` problems (failing or hanging `bd`, a failed `bd bootstrap` or `bd` install) as notices. Off, only the status line shows them. `/factory debug` flips it. |
-| `sync` | `true`, `false` | `true` | Push Beads data (`bd dolt push`) and commit `.beads/` changes automatically (see [Sync](#sync)). |
+| `sync` | `true`, `false` | `true` | Commit `.beads/` changes automatically; never pushes (see [Sync](#sync)). |
 | `scripts` | `{ "<name>": { "command": "…", "check": true } }` | none | Named shell commands for `/factory run`; checks are listed to the agent. A project script replaces a global one of the same name. |
 | `presets` | global file only: `{ "<name>": { "level": …, "strict": { "gateBash": … }, "stopGate": …, "widget": … } }` | none | User presets (see [Presets](#presets)). |
 
@@ -359,27 +359,25 @@ start and on every `/factory` change.
 
 ## Sync
 
-With `sync` on (the default), the main session keeps the project's Beads data published, in the background, as the
-[Beads sync docs](https://github.com/gastownhall/beads/blob/main/docs/core-concepts/sync-concepts.md) describe. It
+With `sync` on (the default), the main session commits the project's Beads changes to git in the background. It
 syncs 20 seconds after the last `bd` write it sees (a `factory_*` tool or a `bd` command in bash that is not a read),
 when the agent stops, and at session start unless the project synced in the last 15 minutes. A sync:
 
-1. Runs `bd dolt push`. With no Dolt remote yet, it first adds one from git `origin`
-   (`bd dolt remote add origin git+https://…` or `git+ssh://…`) and so records `sync.remote` in `.beads/config.yaml`.
-   When the remote has newer data, it runs `bd dolt pull` and pushes once more.
-2. With `export.auto` on (the project keeps a JSONL export such as `.beads/issues.jsonl` in git), runs
+1. With `export.auto` on (the project keeps a JSONL export such as `.beads/issues.jsonl` in git), runs
    `bd export -o <export.path>` first: bd's own export waits out `export.interval` (60 seconds by default) between
    writes, so the file could otherwise miss the latest ones. With it off, no JSONL is written.
-3. Commits the changed git-tracked files under `.beads/` (`chore(beads): sync .beads`) with a pathspec commit: other
+2. Commits the changed git-tracked files under `.beads/` (`chore(beads): sync .beads`) with a pathspec commit: other
    staged work stays staged, and your git hooks run. It skips a detached HEAD, a merge, rebase, cherry-pick or revert in
    progress, and conflicted `.beads/` files. Ignored files are never added.
-4. Pushes that commit (never forced) only when the branch tracks an upstream, is not behind it, and has nothing else
-   to push. Otherwise the commit waits for your next `git push`.
 
-A project with no Dolt remote and no git `origin` has nothing to push to and is skipped. One omp process syncs a
-project at a time; the others try again a little later. If omp quits in the middle of a sync, the next session start
-takes over its lock and syncs again. Subagents never sync. A failure shows as `sync failed` in the
-status line and in `/factory status`; with `debug` on it also pops up once. `/factory config sync false` turns it off.
+The sync never pushes: the commit waits for your next `git push`, and `/factory status` says when one is waiting.
+Publishing the Dolt database (`bd dolt push`) is yours to run too, as the
+[Beads sync docs](https://github.com/gastownhall/beads/blob/main/docs/core-concepts/sync-concepts.md) describe.
+
+A Beads dir outside a git repository has nothing to commit to and is skipped. One omp process syncs a project at a
+time; the others try again a little later. If omp quits in the middle of a sync, the next session start takes over its
+lock and syncs again. Subagents never sync. A failure shows as `sync failed` in the status line and in
+`/factory status`; with `debug` on it also pops up once. `/factory config sync false` turns it off.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/mort-sh/branding/refs/heads/main/Icons/icon_med@0.25x.png" alt="" width="24">
