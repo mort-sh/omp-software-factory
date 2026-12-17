@@ -312,7 +312,7 @@ async function installersHere(factory: Factory): Promise<Installer[]> {
 	const found: Installer[] = [];
 	for (const installer of INSTALLERS) {
 		try {
-			if ((await factory.exec(installer.command, ["--version"], { cwd: factory.cwd, timeout: 5000 })).code === 0) found.push(installer);
+			if ((await factory.exec(installer.command, installer.probe, { cwd: factory.cwd, timeout: 5000 })).code === 0) found.push(installer);
 		} catch {
 			// not installed here
 		}
