@@ -171,7 +171,7 @@ function writeAndConfirm(factory: Factory, scope: Scope, changes: readonly Layer
 
 export function setSetting(factory: Factory, key: SettingKey, value: SettingValue, scope: Scope): Notice {
 	// A chord something else holds is saved (the user asked for it) but never fires: say so.
-	const conflict = key === "shortcut" && typeof value === "string" && value !== "" ? factory.shortcutConflict?.(value) : undefined;
+	const conflict = (key === "shortcut" || key === "expandShortcut") && typeof value === "string" && value !== "" ? factory.shortcutConflict?.(value) : undefined;
 	const extra = conflict ? ` · ${shortcutConflictText(value as string, conflict)}` : "";
 	return writeAndConfirm(factory, scope, [[settingOf(key).path, value]], `set ${key} to ${briefValue(value)}`, key, extra);
 }
@@ -682,6 +682,16 @@ export function registerCommand(pi: ExtensionAPI, factory: Factory): void {
 			}
 		},
 	});
+}
+
+/** The expand shortcut: show every ready bead in the widget, or fold them back to `widgetReadyLimit`. */
+export function toggleReadyList(ctx: ExtensionContext, factory: Factory): void {
+	try {
+		factory.ctx = ctx;
+		factory.toggleReadyExpanded();
+	} catch {
+		// never throw from a key handler
+	}
 }
 
 /** Shortcut handler: cycle off -> nudge -> strict for the project layer. */

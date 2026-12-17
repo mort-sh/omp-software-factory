@@ -26,6 +26,8 @@ export interface FactoryConfig {
 	stopGate: boolean;
 	shortcut: string;
 	widget: boolean;
+	widgetReadyLimit: number;
+	expandShortcut: string;
 	debug: boolean;
 	sync: boolean;
 	scripts: Record<string, Script>;
@@ -38,6 +40,8 @@ export interface PartialConfig {
 	stopGate?: boolean;
 	shortcut?: string;
 	widget?: boolean;
+	widgetReadyLimit?: number;
+	expandShortcut?: string;
 	debug?: boolean;
 	sync?: boolean;
 	scripts?: Record<string, Script>;
@@ -52,6 +56,8 @@ export const DEFAULTS: FactoryConfig = {
 	stopGate: true,
 	shortcut: "alt+shift+s",
 	widget: true,
+	widgetReadyLimit: 3,
+	expandShortcut: "alt+shift+r",
 	debug: false,
 	sync: true,
 	scripts: {},
@@ -106,6 +112,11 @@ export function sanitize(raw: unknown): PartialConfig {
 	if (typeof raw.stopGate === "boolean") out.stopGate = raw.stopGate;
 	if (typeof raw.shortcut === "string") out.shortcut = raw.shortcut.trim();
 	if (typeof raw.widget === "boolean") out.widget = raw.widget;
+	const widgetLimit = raw.widgetReadyLimit;
+	if (typeof widgetLimit === "number" && Number.isFinite(widgetLimit) && widgetLimit >= 0) {
+		out.widgetReadyLimit = Math.min(READY_LIMIT_MAX, Math.floor(widgetLimit));
+	}
+	if (typeof raw.expandShortcut === "string") out.expandShortcut = raw.expandShortcut.trim();
 	if (typeof raw.debug === "boolean") out.debug = raw.debug;
 	if (typeof raw.sync === "boolean") out.sync = raw.sync;
 	const scripts = sanitizeScripts(raw.scripts);
@@ -206,6 +217,8 @@ export function resolveConfig(global: PartialConfig, project: PartialConfig): Fa
 		stopGate: pick(project.stopGate, global.stopGate, DEFAULTS.stopGate),
 		shortcut: pick(project.shortcut, global.shortcut, DEFAULTS.shortcut),
 		widget: pick(project.widget, global.widget, DEFAULTS.widget),
+		widgetReadyLimit: pick(project.widgetReadyLimit, global.widgetReadyLimit, DEFAULTS.widgetReadyLimit),
+		expandShortcut: pick(project.expandShortcut, global.expandShortcut, DEFAULTS.expandShortcut),
 		debug: pick(project.debug, global.debug, DEFAULTS.debug),
 		sync: pick(project.sync, global.sync, DEFAULTS.sync),
 		scripts: { ...global.scripts, ...project.scripts },
@@ -259,7 +272,18 @@ export function nextLevel(level: Level): Level {
 // Settings schema: every key `/factory config` reads and writes
 // ---------------------------------------------------------------------------
 
-export type SettingKey = "level" | "strict.allowPaths" | "strict.gateBash" | "inject.readyLimit" | "stopGate" | "shortcut" | "widget" | "debug" | "sync";
+export type SettingKey =
+	| "level"
+	| "strict.allowPaths"
+	| "strict.gateBash"
+	| "inject.readyLimit"
+	| "stopGate"
+	| "shortcut"
+	| "widget"
+	| "widgetReadyLimit"
+	| "expandShortcut"
+	| "debug"
+	| "sync";
 export type SettingValue = string | number | boolean | readonly string[];
 export type Parsed<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -350,6 +374,24 @@ export const SETTINGS: readonly Setting[] = [
 		restart: true,
 	},
 	{ key: "widget", path: ["widget"], kind: "boolean", choices: BOOLEAN_CHOICES, accepts: "true or false", summary: "show claimed and ready beads below the editor", restart: false },
+	{
+		key: "widgetReadyLimit",
+		path: ["widgetReadyLimit"],
+		kind: "integer",
+		choices: [],
+		accepts: `a whole number 0-${READY_LIMIT_MAX}`,
+		summary: "ready beads the widget lists before the rest fold into \"N more ready\"",
+		restart: false,
+	},
+	{
+		key: "expandShortcut",
+		path: ["expandShortcut"],
+		kind: "chord",
+		choices: [],
+		accepts: 'a chord like alt+shift+r (ctrl/alt/super + a key, or f1-f12), or "" for none',
+		summary: "chord that shows every ready bead in the widget, or folds them again",
+		restart: true,
+	},
 	{ key: "debug", path: ["debug"], kind: "boolean", choices: BOOLEAN_CHOICES, accepts: "true or false", summary: "pop up bd problems as notices, not only in the status line", restart: false },
 	{
 		key: "sync",

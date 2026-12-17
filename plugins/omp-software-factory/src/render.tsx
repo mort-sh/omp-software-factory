@@ -129,7 +129,7 @@ export interface WidgetMount {
 export function widgetNode(view: Accessor<WidgetView | undefined>): JSXNode {
 	const content = computed(() => {
 		const current = view();
-		return current ? widgetContent(current, themeGlyphs(currentTheme()), cells) : undefined;
+		return current ? widgetContent(current.expandKey ? { ...current, expandKey: formatKeyHint(current.expandKey) } : current, themeGlyphs(currentTheme()), cells) : undefined;
 	});
 	// One blank row first: the host gives below-prompt widgets no gap, and the box would touch the widget above it.
 	return (

@@ -132,7 +132,7 @@ export function statusText(
 // Widget
 // ---------------------------------------------------------------------------
 
-/** Ready beads the widget lists. */
+/** Ready beads the widget lists when the view sets no limit (the `widgetReadyLimit` default). */
 export const WIDGET_READY_LIMIT = 3;
 /** Widest bead id column; longer ids push their own row only. */
 const ID_COLUMN_MAX = 20;
@@ -144,6 +144,12 @@ export interface WidgetView {
 	ready: readonly Bead[];
 	blockedCount: number;
 	stale: boolean;
+	/** Ready beads listed before the rest fold into "N more ready"; {@link WIDGET_READY_LIMIT} when unset. */
+	readyLimit?: number;
+	/** The user unfolded the list: every ready bead shows. */
+	expanded?: boolean;
+	/** The chord that folds and unfolds the list, named in the fold row; omitted when none is bound. */
+	expandKey?: string;
 }
 
 export interface WidgetContent {
@@ -174,7 +180,8 @@ export function widgetContent(view: WidgetView, glyphs: Glyphs = noGlyphs, measu
 	const title: Span = { t: "software factory", s: "accent strong" };
 	const claimedIds = new Set(view.claimed.map(c => c.id));
 	const ready = view.ready.filter(b => !claimedIds.has(b.id));
-	const shown = ready.slice(0, WIDGET_READY_LIMIT);
+	const limit = Math.max(0, view.readyLimit ?? WIDGET_READY_LIMIT);
+	const shown = view.expanded ? ready : ready.slice(0, limit);
 	const facts: string[] = [view.level];
 	if (view.claimed.length > 0) facts.push(`${view.claimed.length} claimed`);
 	facts.push(`${ready.length} ready`);
@@ -191,7 +198,12 @@ export function widgetContent(view: WidgetView, glyphs: Glyphs = noGlyphs, measu
 	const rows: Row[] = [];
 	for (const { id, bead } of view.claimed) rows.push(beadRow(column(running, "warning"), id, idWidth, bead, true, measure));
 	for (const bead of shown) rows.push(beadRow(column(pending, "muted"), bead.id, idWidth, bead, false, measure));
-	if (ready.length > shown.length) rows.push([{ t: `${glyphs("ellipsis") || "…"} ${ready.length - shown.length} more ready`, s: "dim" }]);
+	const key = view.expandKey;
+	if (ready.length > shown.length) {
+		rows.push([{ t: `${glyphs("ellipsis") || "…"} ${ready.length - shown.length} more ready${key ? ` (${key} to expand)` : ""}`, s: "dim" }]);
+	} else if (view.expanded && key && ready.length > limit) {
+		rows.push([{ t: `(${key} to collapse)`, s: "dim" }]);
+	}
 	if (rows.length === 0) rows.push([...mark(glyphs, "status.info", "muted"), { t: "no ready beads", s: "dim" }]);
 	return view.stale ? { header, rows, tone: "warning" } : { header, rows };
 }

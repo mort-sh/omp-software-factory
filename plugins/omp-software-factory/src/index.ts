@@ -7,7 +7,7 @@
 import * as os from "node:os";
 import * as path from "node:path";
 import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
-import { cycleLevel, registerCommand } from "./command.ts";
+import { cycleLevel, registerCommand, toggleReadyList } from "./command.ts";
 import { registerHooks } from "./hooks.ts";
 import { createWidget } from "./render.tsx";
 import { Factory } from "./state.ts";
@@ -37,15 +37,14 @@ export default function softwareFactory(pi: ExtensionAPI): void {
 	registerCommand(pi, factory);
 	registerTools(pi, factory);
 
-	const shortcut = factory.config.effective.shortcut;
-	if (shortcut) {
+	const bind = (shortcut: string, description: string, handler: Parameters<ExtensionAPI["registerShortcut"]>[1]["handler"]) => {
+		if (!shortcut) return;
 		try {
-			pi.registerShortcut(shortcut as Parameters<ExtensionAPI["registerShortcut"]>[0], {
-				description: "Software factory: cycle level (off / nudge / strict) for this project",
-				handler: ctx => cycleLevel(ctx, factory),
-			});
+			pi.registerShortcut(shortcut as Parameters<ExtensionAPI["registerShortcut"]>[0], { description, handler });
 		} catch (error) {
 			pi.logger.warn("[software-factory] could not register shortcut", { shortcut, error: String(error) });
 		}
-	}
+	};
+	bind(factory.config.effective.shortcut, "Software factory: cycle level (off / nudge / strict) for this project", ctx => cycleLevel(ctx, factory));
+	bind(factory.config.effective.expandShortcut, "Software factory: show every ready bead, or fold the list", ctx => toggleReadyList(ctx, factory));
 }
