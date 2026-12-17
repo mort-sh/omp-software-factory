@@ -426,12 +426,17 @@ export function panelActions(factory: Factory): PanelActions & { readonly summar
 
 const CANCEL = "Cancel";
 
+/** No layer sets the level: the factory is off by default until `/factory` setup turns it on. */
+function levelNeverChosen(factory: Factory): boolean {
+	return settingSource(factory.config, "level") === "default";
+}
+
 async function setupDialogs(ctx: ExtensionCommandContext, factory: Factory, stealth: boolean): Promise<void> {
 	while (factory.bd.health === "no-binary") {
 		const installers = await installersHere(factory);
 		const choice = await ctx.ui.select("Beads (bd) is not installed. Install it, then check again.", [
 			{ label: CHECK_AGAIN, description: "after installing: brew install beads, or npm install -g @beads/bd" },
-			...installers.map(i => ({ label: i.label, description: `runs ${[i.command, ...i.args].join(" ")}` })),
+			...installers.map(i => ({ label: i.label, description: `global install: ${[i.command, ...i.args].join(" ")}` })),
 			{ label: CANCEL, description: "stop here; nothing is created" },
 		]);
 		if (choice === CHECK_AGAIN) {
@@ -442,7 +447,7 @@ async function setupDialogs(ctx: ExtensionCommandContext, factory: Factory, stea
 		const installer = installers.find(i => i.label === choice);
 		if (!installer) return say(ctx, SETUP_CANCELLED);
 		const display = [installer.command, ...installer.args].join(" ");
-		const go = await ctx.ui.select(`Run ${display} now? It can take a few minutes.`, [{ label: "Install" }, { label: CANCEL }]);
+		const go = await ctx.ui.select(`Run ${display} now? It installs bd globally and can take a few minutes.`, [{ label: "Install" }, { label: CANCEL }]);
 		if (go !== "Install") continue;
 		say(ctx, `factory: running ${display}…`);
 		const outcome = await runInstaller(factory, installer);
@@ -462,13 +467,17 @@ async function setupDialogs(ctx: ExtensionCommandContext, factory: Factory, stea
 		if (outcome.tone === "error") return report(ctx, outcome);
 	}
 	const keep = `keep ${factory.level}`;
-	const choice = await ctx.ui.select("How strict should the factory be in this project?", [
-		{ label: keep, description: `the current level (from ${settingSource(factory.config, "level")})` },
-		{ label: "off", description: "level: inert apart from /factory" },
+	const off = { label: "off", description: "level: inert apart from /factory" };
+	const levels = [
 		{ label: "nudge", description: "level: inject bead state, remind on unclaimed edits, never block" },
 		{ label: "strict", description: "level: block file edits until a bead is claimed" },
-		...listPresets(factory.config).map(p => ({ label: `preset ${p.name}`, description: `preset: ${p.summary}` })),
-	]);
+	];
+	const presets = listPresets(factory.config).map(p => ({ label: `preset ${p.name}`, description: `preset: ${p.summary}` }));
+	// Never chosen: the factory is off by default, and setup is where it gets turned on.
+	const options = levelNeverChosen(factory)
+		? [...levels, off, ...presets]
+		: [{ label: keep, description: `the current level (from ${settingSource(factory.config, "level")})` }, off, ...levels, ...presets];
+	const choice = await ctx.ui.select("How strict should the factory be in this project?", options);
 	const chosen = choice !== undefined && choice !== keep;
 	const preset = chosen && choice.startsWith("preset ") ? choice.slice("preset ".length) : undefined;
 	if (chosen) chooseLevel(factory, choice);
@@ -539,10 +548,11 @@ async function dispatch(ctx: ExtensionCommandContext, factory: Factory, parsed: 
 	switch (parsed.kind) {
 		case "hub":
 			if (!factory.detected || factory.setupRequired) await factory.redetect();
+			// Setup also runs while the level was never chosen: `/factory` is how the factory gets turned on.
 			if (tui) {
-				if (factory.setupRequired) await openSetupPanel(ctx, factory);
+				if (factory.setupRequired || levelNeverChosen(factory)) await openSetupPanel(ctx, factory);
 				else await openPanel(ctx, factory, "overview", post);
-			} else if (ctx.hasUI && factory.setupRequired) await setupDialogs(ctx, factory, false);
+			} else if (ctx.hasUI && (factory.setupRequired || levelNeverChosen(factory))) await setupDialogs(ctx, factory, false);
 			else say(ctx, `${statusReport(reportInput(factory))}\n\n${overviewText()}`);
 			break;
 		case "level":

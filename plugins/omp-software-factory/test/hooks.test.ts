@@ -7,7 +7,7 @@ import { globalConfigPath } from "../src/config.ts";
 import { registerHooks } from "../src/hooks.ts";
 import type { WidgetMount } from "../src/render.tsx";
 import { CONTEXT_MESSAGE, Factory, type FactoryOptions, resetRegistryForTests, STATE_ENTRY } from "../src/state.ts";
-import type { WidgetView } from "../src/ui.ts";
+import { INSTALL_OFFER, type WidgetView } from "../src/ui.ts";
 import { factoryClaim, factoryClose, factoryDiscover, factoryPlan, factoryStatus } from "../src/tools.ts";
 import { bead, FAKE_BD, spawnExec, tempDir, writeJson } from "./helpers.ts";
 
@@ -50,8 +50,14 @@ function host(
 		timeoutMs?: number;
 		exec?: ExecLike;
 		shortcutConflict?: FactoryOptions["shortcutConflict"];
+		/** Leave the level unset in every layer, so it is off by default; otherwise the global layer turns the factory on. */
+		levelUnset?: boolean;
 	} = {},
 ): Host {
+	if (!options.levelUnset) {
+		fs.mkdirSync(path.join(dir, "agent"), { recursive: true });
+		fs.writeFileSync(globalConfigPath(path.join(dir, "agent")), JSON.stringify({ level: "nudge" }));
+	}
 	if (options.level || options.widget !== undefined || options.debug !== undefined) {
 		fs.mkdirSync(path.join(dir, ".omp"), { recursive: true });
 		fs.writeFileSync(path.join(dir, ".omp", "software-factory.json"), JSON.stringify({ level: options.level, widget: options.widget, debug: options.debug }));
@@ -323,27 +329,23 @@ describe("failure drills", () => {
 		await h.fire("session_switch");
 		expect(h.notes.filter(n => n.includes("bd bootstrap"))).toHaveLength(1);
 	});
-	test("a beads-enabled project on a machine without bd installs it in the background", async () => {
-		let installed = false;
-		const fake = spawnExec({ FAKE_BD_DIR: dir, FAKE_BD_MODE: "ok" });
+	test("a beads-enabled project on a machine without bd gets one offer of /factory setup; nothing installs on its own", async () => {
+		const calls: string[] = [];
 		const h = host({
 			level: "strict",
-			exec: async (command, args, options) => {
-				if (command === "brew") {
-					if (args[0] === "install") installed = true;
-					return { stdout: "", stderr: "", code: 0 };
-				}
-				if (command === "bd" && installed) return fake(FAKE_BD, args, options);
+			exec: async (command, args) => {
+				calls.push([command, ...args].join(" "));
+				if (command === "brew") return { stdout: "", stderr: "", code: 0 };
 				throw new Error("ENOENT");
 			},
 		});
 		await h.fire("session_start");
-		expect(h.notes).toContain("factory: this project uses Beads but bd is not installed; installing it now…");
-		expect(h.notes.some(n => n.includes("/factory setup"))).toBe(false);
+		expect(h.notes).toContain(INSTALL_OFFER);
 		await settle();
-		expect(h.factory.bd.health).toBe("ready");
-		expect(h.notes).toContain("factory: installed bd v9.9.9 with Homebrew.");
-		expect((await edit(h)).block).toBe(true);
+		expect(calls.some(call => call.includes("install"))).toBe(false);
+		expect(h.factory.bd.health).toBe("no-binary");
+		await h.fire("session_switch");
+		expect(h.notes.filter(n => n === INSTALL_OFFER)).toHaveLength(1);
 	});
 	test("tool_call survives hostile events and a broken ctx", async () => {
 		const h = host({ level: "strict" });
@@ -589,7 +591,7 @@ describe("/factory status", () => {
 	test("RPC clients get the report as text", async () => {
 		const { h, overlays } = await run("rpc");
 		expect(overlays).toHaveLength(0);
-		expect(h.notes.at(-1)).toContain("factory: level nudge (from default)");
+		expect(h.notes.at(-1)).toContain("factory: level nudge (from global)");
 		expect(h.notes.at(-1)).toContain("none claimed · 1 ready · 0 blocked");
 	});
 });
@@ -743,7 +745,7 @@ describe("/factory setup", () => {
 		await c.run("setup");
 		expect(h.notes.at(-1)).toContain("setup complete");
 		expect(h.notes.at(-1)).toContain("(stealth)");
-		expect(h.notes.at(-1)).toContain("level nudge (from default), left as is");
+		expect(h.notes.at(-1)).toContain("level nudge (from global), left as is");
 		expect(h.factory.config.project.level).toBeUndefined();
 	});
 	test("dialogs: an installer runs only after an explicit Install", async () => {
@@ -798,7 +800,7 @@ describe("/factory management", () => {
 		expect(h.notes.at(-1)).toBe("factory: set strict.gateBash to false (global) · in effect: true (from project)");
 		await c.run("config unset strict.gateBash");
 		expect(h.notes.at(-1)).toContain("in effect: false (from global)");
-		expect(JSON.parse(fs.readFileSync(globalConfigPath(path.join(dir, "agent")), "utf8"))).toEqual({ strict: { gateBash: false } });
+		expect(JSON.parse(fs.readFileSync(globalConfigPath(path.join(dir, "agent")), "utf8"))).toEqual({ level: "nudge", strict: { gateBash: false } });
 		await c.run("config shortcut ctrl+alt+k");
 		expect(h.notes.at(-1)).toContain("restart omp to apply");
 		await c.run("config inject.readyLimit abc");
@@ -905,11 +907,31 @@ describe("/factory management", () => {
 		await c.run("help");
 		expect(c.posted.at(-1)).toMatchObject({ display: true, excludeFromContext: true, details: { kind: "text", title: "help" } });
 	});
+	test("with the level never chosen, bare /factory is setup: the TUI opens the setup panel", async () => {
+		const h = host({ levelUnset: true });
+		await h.fire("session_start");
+		expect(h.factory.level).toBe("off");
+		const c = cli(h);
+		await c.run("");
+		expect(c.panels).toHaveLength(1);
+		expect(h.notes.at(-1)).toContain("level off (from default), left as is");
+	});
+	test("with the level never chosen, dialogs offer nudge first and write the choice to the project", async () => {
+		const h = host({ levelUnset: true, mode: "rpc" });
+		await h.fire("session_start");
+		const c = cli(h, ["nudge"]);
+		await c.run("");
+		expect(c.dialogs.at(-1)?.labels?.slice(0, 3)).toEqual(["nudge", "strict", "off"]);
+		expect(h.factory.config.project.level).toBe("nudge");
+		expect(h.factory.level).toBe("nudge");
+		await c.run("");
+		expect(c.dialogs).toHaveLength(1);
+	});
 	test("without a UI, bare /factory prints the status and the short help", async () => {
 		const h = host({ mode: "rpc" });
 		await h.fire("session_start");
 		await cli(h).run("", { hasUI: false });
-		expect(h.notes.at(-1)).toContain("factory: level nudge (from default)");
+		expect(h.notes.at(-1)).toContain("factory: level nudge (from global)");
 		expect(h.notes.at(-1)).toContain("Details: /factory help");
 	});
 });

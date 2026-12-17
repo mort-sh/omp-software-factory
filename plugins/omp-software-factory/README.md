@@ -15,9 +15,9 @@
 
 An omp extension that pulls work from a Beads dependency graph, requires a claim before files are touched, asks for a
 close or handoff when the agent stops, and carries that state through compaction, `/branch` and resume. It does not
-replace `bd`, keeps no task list of its own, and never bricks a session: until `bd` is installed and the project has a
-`.beads/` database it shows one hint to run `/factory setup` and enforces nothing; if `bd` errors or hangs, it shows one notice
-and stops enforcing.
+replace `bd`, keeps no task list of its own, and never bricks a session. It is off until you run `/factory` and pick a
+level. Until `bd` is installed and the project has a `.beads/` database it shows one hint to run `/factory setup` and
+enforces nothing; if `bd` errors or hangs, it shows one notice and stops enforcing.
 
 | Piece | What it does |
 |---|---|
@@ -115,9 +115,12 @@ The left picture is the unicode preset, the right the ascii preset; the widget f
 
 | Level | Injects protocol and bead state | Reminds on unclaimed edits | Blocks unclaimed edits |
 |---|---|---|---|
-| `off` | no | no | no |
-| `nudge` (default) | yes | once per turn | no |
+| `off` (default) | no | no | no |
+| `nudge` | yes | once per turn | no |
 | `strict` | yes | n/a | yes |
+
+The factory starts `off`. While no layer sets the level, `/factory` opens setup at the level step, with `nudge` first;
+the choice goes to the project file, and from then on `/factory` opens the control panel.
 
 In `strict`, these still work without a claim: reading and searching, `bd` commands, paths in `strict.allowPaths`, and
 files outside the project directory.
@@ -194,7 +197,7 @@ needed.
 
 | Command | Effect |
 |---|---|
-| `/factory setup` | Guided and safe to repeat. In the TUI it is a panel with three visible steps, each with what it does and why: 1, `bd` installed: when it is missing, shows how to install it (`brew install beads` or `npm install -g @beads/bd`), offers an installer found on this machine (it runs only after you pick Install) and lets you check again without leaving; 2, Beads database: runs `bd init --skip-agents`, plain or in stealth mode (keeps `.beads/` out of git); 3, level or preset. A spinner shows while a process runs and errors show in place; `bd init` and an installer cannot be interrupted (the hint row says so), so bd's database is never left half made. The summary says when stealth mode was applied. It ends with a summary and opens the control panel on `⏎`. `Esc` before the database exists cancels with nothing created (`factory: setup cancelled; nothing was created`); `Esc` at the level step finishes setup and leaves the level as it is. On a project that is already set up it says so and changes nothing. |
+| `/factory setup` | Guided and safe to repeat. In the TUI it is a panel with three visible steps, each with what it does and why: 1, `bd` installed: when it is missing, shows how to install it (`brew install beads` or `npm install -g @beads/bd`), offers each installer found on this machine with the global command it runs (`brew install beads`, `npm install -g @beads/bd` or `go install …`; it runs only after you pick it and confirm) and lets you check again without leaving; 2, Beads database: runs `bd init --skip-agents`, plain or in stealth mode (keeps `.beads/` out of git); 3, level or preset (when no layer sets the level yet, `nudge` is offered first and there is no keep option). A spinner shows while a process runs and errors show in place; `bd init` and an installer cannot be interrupted (the hint row says so), so bd's database is never left half made. The summary says when stealth mode was applied. It ends with a summary and opens the control panel on `⏎`. `Esc` before the database exists cancels with nothing created (`factory: setup cancelled; nothing was created`); `Esc` at the level step finishes setup and leaves the level as it is. On a project that is already set up it says so and changes nothing. |
 | `/factory setup --yes [--stealth]` | No dialogs: runs `bd init` (`--stealth` keeps `.beads/` out of git). It never installs `bd`; without `bd` it prints how to install it. Needed in print, JSON and RPC modes. |
 
 <p align="center">
@@ -205,8 +208,9 @@ Right after `bd init`, bd can hold its workspace lock for a moment; the extensio
 reporting it, and if bd is still busy it says so in one line.
 
 While setup is required, the widget is hidden and the status line shows only `run /factory setup for beads
-software-factory`; no notice pops up. The agent is told once to ask you for `/factory setup`, and the `factory_*` tools
-refuse with the same pointer. Nothing is gated or nudged.
+software-factory`. At a level other than `off`, a Beads project on a machine without `bd` gets one notice that points to
+`/factory setup`; nothing is installed until you confirm an installer there. The agent is told once to ask you for
+`/factory setup`, and the `factory_*` tools refuse with the same pointer. Nothing is gated or nudged.
 
 ### Settings
 
@@ -329,7 +333,7 @@ Two plain JSON files. Project values win over global values, key by key (scripts
 
 | Key | Values | Default | Meaning |
 |---|---|---|---|
-| `level` | `off`, `nudge`, `strict` | `nudge` | The level. Omit it in the project file to inherit the global level. |
+| `level` | `off`, `nudge`, `strict` | `off` | The level. Omit it in the project file to inherit the global level. |
 | `strict.allowPaths` | list of project-relative globs | `[".beads/**", "AGENTS.md", "docs/**"]` | Paths that can be edited without a claim. `docs/` and `docs` both cover the whole directory. |
 | `strict.gateBash` | `true`, `false` | `false` | Also gate bash commands that look mutating. |
 | `inject.readyLimit` | number | `7` | How many ready beads to show the agent. |

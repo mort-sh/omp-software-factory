@@ -81,10 +81,9 @@ const exec: ExecLike = async (command, args) => {
 };
 
 function make(options: { config?: Record<string, unknown>; subagent?: boolean; sync?: ConstructorParameters<typeof Factory>[0]["sync"] } = {}) {
-	if (options.config) {
-		fs.mkdirSync(path.join(dir, ".omp"), { recursive: true });
-		fs.writeFileSync(path.join(dir, ".omp", "software-factory.json"), JSON.stringify(options.config));
-	}
+	// The factory is off by default, and the sync runs only while it is on.
+	fs.mkdirSync(path.join(dir, ".omp"), { recursive: true });
+	fs.writeFileSync(path.join(dir, ".omp", "software-factory.json"), JSON.stringify({ level: "nudge", ...options.config }));
 	const notes: string[] = [];
 	const factory = new Factory({ agentDir: path.join(dir, "agent"), cwd: dir, exec, now: () => NOW, sync: { startDelayMs: 0, debounceMs: 5, ...options.sync } });
 	factory.bd.health = "ready";

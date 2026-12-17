@@ -18,6 +18,7 @@ import { type Accessor, computed, effect, Index, type JSXNode, type KeyEvent, on
 import { visibleWidth, wrap } from "@oh-my-pi/pi-tui/text/width";
 import type { Theme } from "@oh-my-pi/pi-tui/theme/contract";
 import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
+import { installCommand } from "./bd.ts";
 import { NAME_RE, nextLevel, type Scope, type SettingKey } from "./config.ts";
 import {
 	applyEdit,
@@ -632,7 +633,7 @@ export function panelNode(actions: PanelActions, options: PanelOptions, close: (
 						if (outcome.tone === "error" || outcome.tone === "warning") setupError.set(outcome.text);
 					});
 				} else {
-					ask(`${option}? It runs the installer now and can take a few minutes.`, async () => {
+					ask(`Run ${installCommand(option) ?? option}? It installs bd globally and can take a few minutes.`, async () => {
 						let outcome: Notice = { text: "", tone: "info" };
 						await attemptAsync(`${option.toLowerCase()}`, async () => {
 							outcome = await actions.install(option);
