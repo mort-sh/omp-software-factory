@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The factory draws nothing in a workspace without `.beads/` (here, above it, or at `BEADS_DIR`): no status line and no widget. Run `/factory` there to set Beads up, and the status line and widget appear. A workspace that already uses Beads shows them as before, even when `bd` is not installed yet.
+
 ## 0.7.0 - 2026-12-17
 
 - The mort-sh catalog is now called mort-mart: install with `omp plugin install omp-software-factory@mort-mart` after `omp plugin marketplace add mort-sh/mort-mart`.
