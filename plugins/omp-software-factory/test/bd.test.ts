@@ -181,7 +181,9 @@ describe("installing bd", () => {
 			}
 			const code = tools[name];
 			if (code === undefined) throw new Error("ENOENT");
-			if (args[0] === "--version") return { stdout: "1.0", stderr: "", code: 0 };
+			// Like the real tools: `go` has `go version` and rejects `--version` (exit 2).
+			if (args[0] === (name === "go" ? "version" : "--version")) return { stdout: "1.0", stderr: "", code: 0 };
+			if (args[0] === "--version" || args[0] === "version") return { stdout: "", stderr: "flag provided but not defined", code: 2 };
 			if (code === 0) installed = true;
 			return { stdout: "", stderr: code === 0 ? "" : `Error: ${name} install failed`, code };
 		};
@@ -209,6 +211,14 @@ describe("installing bd", () => {
 		expect(await none.install()).toEqual({ ok: false, reason: "brew: Error: brew install failed" });
 		expect(none.health).toBe("no-binary");
 		expect(await new BdAdapter(machine({}).exec, dir, { env: {} }).install()).toEqual({ ok: false, reason: "no installer found (Homebrew, npm or Go)" });
+	});
+	test("finds Go by `go version`, since `go --version` exits 2", async () => {
+		const { exec, calls } = machine({ go: 0 });
+		const bd = new BdAdapter(exec, dir, { env: {} });
+		expect(await bd.install()).toEqual({ ok: true, data: "Install with Go" });
+		expect(calls).toContain("go version");
+		expect(calls).not.toContain("go --version");
+		expect(calls).toContain("go install github.com/steveyegge/beads/cmd/bd@latest");
 	});
 	test("finds bd off PATH (omp started from a GUI) and keeps using that path", async () => {
 		const home = path.join(dir, "home");

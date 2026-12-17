@@ -3,6 +3,7 @@
 ## Unreleased
 
 - The automatic Beads sync no longer pushes anything. It still commits `.beads/` changes, but it no longer runs `bd dolt push` or `bd dolt pull`, adds a Dolt remote, or runs `git push`. The commit waits for your own `git push`, and `/factory status` shows when one is waiting.
+- Installing bd now finds Go: the factory checked for it with `go --version`, which Go rejects, so the Go installer was never offered or used.
 
 ## 0.6.3 - 2026-12-14
 

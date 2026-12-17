@@ -187,12 +187,14 @@ export interface Installer {
 	label: string;
 	command: string;
 	args: string[];
+	/** Arguments that exit 0 when `command` is present (`go` has no `--version` flag). */
+	probe: string[];
 }
 
 export const INSTALLERS: readonly Installer[] = [
-	{ label: "Install with Homebrew", command: "brew", args: ["install", "beads"] },
-	{ label: "Install with npm", command: "npm", args: ["install", "-g", "@beads/bd"] },
-	{ label: "Install with Go", command: "go", args: ["install", "github.com/steveyegge/beads/cmd/bd@latest"] },
+	{ label: "Install with Homebrew", command: "brew", args: ["install", "beads"], probe: ["--version"] },
+	{ label: "Install with npm", command: "npm", args: ["install", "-g", "@beads/bd"], probe: ["--version"] },
+	{ label: "Install with Go", command: "go", args: ["install", "github.com/steveyegge/beads/cmd/bd@latest"], probe: ["version"] },
 ];
 export const INSTALL_TIMEOUT_MS = 10 * 60_000;
 
@@ -392,7 +394,7 @@ export class BdAdapter {
 		const failures: string[] = [];
 		let used: string | undefined;
 		for (const installer of INSTALLERS) {
-			const tool = await this.#findTool(installer.command);
+			const tool = await this.#findTool(installer.command, installer.probe);
 			if (!tool) continue;
 			try {
 				const run = await this.#exec(tool, installer.args, { cwd: this.#cwd, timeout: INSTALL_TIMEOUT_MS });
@@ -415,11 +417,11 @@ export class BdAdapter {
 		};
 	}
 
-	/** `name` on PATH, else its first fallback location. */
-	async #findTool(name: string): Promise<string | undefined> {
+	/** `name` on PATH, else its first fallback location; `probe` must exit 0 there. */
+	async #findTool(name: string, probe: string[]): Promise<string | undefined> {
 		for (const candidate of [name, ...fallbackPaths(name, this.#env)]) {
 			try {
-				if ((await this.#exec(candidate, ["--version"], { cwd: this.#cwd, timeout: 5000 })).code === 0) return candidate;
+				if ((await this.#exec(candidate, probe, { cwd: this.#cwd, timeout: 5000 })).code === 0) return candidate;
 			} catch {
 				// not here
 			}
