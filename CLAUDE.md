@@ -88,9 +88,9 @@ bun scripts/release.ts prepare minor             # or patch, major, X.Y.Z: opens
 
 The release pull request moves the `## Unreleased` notes under `## X.Y.Z - <date>` and sets the version in
 `plugins/omp-software-factory/package.json` and `.omp-plugin/marketplace.json`. Merging it makes CI tag `vX.Y.Z`, publish
-the GitHub release and start [mort-market](https://github.com/mort-sh/mort-market)'s sync, which pins the tag (catalog
+the GitHub release and start [mort-mart](https://github.com/mort-sh/mort-mart)'s sync, which pins the tag (catalog
 `sha` and `version`, the `plugins/omp-software-factory` submodule, README row and pictures; it also runs hourly). Never
-tag, bump the version or move mort-market's pin by hand.
+tag, bump the version or move mort-mart's pin by hand.
 
 ## Architecture Overview
 
