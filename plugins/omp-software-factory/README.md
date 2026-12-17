@@ -403,6 +403,7 @@ Embedded-mode `bd` is single-writer. For heavy parallel fan-out, initialize Bead
 | Nothing happens after install. | Fully restart omp. |
 | Edit blocked in `strict`. | Claim a bead (`bd update <id> --claim` or `factory_claim`), or press `alt+shift+s` to change level. |
 | The shortcut moves the cursor a word instead of cycling the level. | An older config still sets `"shortcut": "alt+shift+f"`. Without the kitty keyboard protocol or modifyOtherKeys (for example in tmux), the terminal sends `ESC F`, which omp reads as `alt+right`. Remove the key or set `alt+shift+s`. |
+| On macOS, the shortcut does nothing or types a character like `Í`. | The terminal treats Option as a key for typing accented letters, so `alt+shift+s` never reaches omp. Make Option send Alt: in kitty, add `macos_option_as_alt left` to `kitty.conf` and restart kitty; in Ghostty, `macos-option-as-alt = left`; in iTerm2, set Profiles > Keys > Left Option key to `Esc+`; in Terminal.app, tick Settings > Profiles > Keyboard > Use Option as Meta key. tmux passes Alt through as it is. omp's own Alt shortcuts need the same setting. Or pick a chord without Alt: `/factory config shortcut <chord>`, then restart omp. |
 | Shortcut warning at startup. | The chord is taken. Run `/factory config shortcut <chord>` (or `""` to turn it off), then restart omp. |
 | Agent is asked to close beads when stopping. | That is the stop gate. Run `/factory config stopGate false` to turn it off. |
 

@@ -2,8 +2,11 @@
 
 ## Unreleased
 
-- The mort-sh catalog is now called mort-mart: install with `omp plugin install omp-software-factory@mort-mart` after `omp plugin marketplace add mort-sh/mort-mart`.
 - The factory draws nothing in a workspace without `.beads/` (here, above it, or at `BEADS_DIR`): no status line and no widget. Run `/factory` there to set Beads up, and the status line and widget appear. A workspace that already uses Beads shows them as before, even when `bd` is not installed yet.
+
+## 0.7.0 - 2026-12-17
+
+- The mort-sh catalog is now called mort-mart: install with `omp plugin install omp-software-factory@mort-mart` after `omp plugin marketplace add mort-sh/mort-mart`.
 - The factory is now off by default. Running `/factory` before a level is chosen opens setup at the level step, with `nudge` first, and the choice is saved to the project. `bd` is no longer installed on its own: a Beads project without `bd` gets one notice pointing to `/factory setup`, where each installer shows the global command it runs and runs only after you confirm it.
 - The automatic Beads sync no longer pushes anything. It still commits `.beads/` changes, but it no longer runs `bd dolt push` or `bd dolt pull`, adds a Dolt remote, or runs `git push`. The commit waits for your own `git push`, and `/factory status` shows when one is waiting.
 - Installing bd now finds Go: the factory checked for it with `go --version`, which Go rejects, so the Go installer was never offered or used.
