@@ -92,9 +92,9 @@ worktree list, a status line drawn as a widget) sit above it, whether or not the
 Its top edge reads `software factory · <level> · N claimed · N ready · M blocked`, with `M blocked` only when `M` is
 above zero and `stale` appended when the data is old. Inside, one row per bead claimed by this session
 (`⟳ id P1 title claimed`, in bold), then the top three ready beads (`⏳ id P0 title`), then
-`… N more ready (Alt+Shift+E to expand)`; the `N ready` count and `… N more ready` leave out beads this session has
+`… N more ready (Alt+Shift+R to expand)`; the `N ready` count and `… N more ready` leave out beads this session has
 claimed. `widgetReadyLimit` sets how many ready beads show before the rest fold away, and the `expandShortcut` key
-(Alt+Shift+E by default) shows every ready bead, then folds them again; the fold lasts for the session. With nothing claimed or ready it shows a
+(Alt+Shift+R by default) shows every ready bead, then folds them again; the fold lasts for the session. With nothing claimed or ready it shows a
 `no ready beads` row. Glyphs, ids and priorities sit in aligned columns whatever width the symbol preset's glyphs take,
 and long titles are cut with `…`, never wrapped. The widget follows theme and symbol-preset switches and stays after
 `/new` and `/resume`. RPC clients get the same content as plain lines.
@@ -327,7 +327,7 @@ Two plain JSON files. Project values win over global values, key by key (scripts
   "shortcut": "alt+shift+s",
   "widget": true,
   "widgetReadyLimit": 3,
-  "expandShortcut": "alt+shift+e",
+  "expandShortcut": "alt+shift+r",
   "sync": true,
   "scripts": {
     "test": { "command": "bun test", "check": true }
@@ -345,7 +345,7 @@ Two plain JSON files. Project values win over global values, key by key (scripts
 | `shortcut` | a chord, or `""` | `"alt+shift+s"` | Chord that cycles the project level. `""` disables it. Changing it needs a restart. |
 | `widget` | `true`, `false` | `true` | Show claimed beads and the top ready beads below the editor (see [the widget](#the-status-line-and-widget)). |
 | `widgetReadyLimit` | number, 0-50 | `3` | How many ready beads the widget lists before the rest fold into `… N more ready`. |
-| `expandShortcut` | a chord, or `""` | `"alt+shift+e"` | Chord that shows every ready bead in the widget, then folds them again. `""` disables it. Changing it needs a restart. |
+| `expandShortcut` | a chord, or `""` | `"alt+shift+r"` | Chord that shows every ready bead in the widget, then folds them again. `""` disables it. Changing it needs a restart. |
 | `debug` | `true`, `false` | `false` | Pop up `bd` problems (failing or hanging `bd`, a failed `bd bootstrap` or `bd` install) as notices. Off, only the status line shows them. `/factory debug` flips it. |
 | `sync` | `true`, `false` | `true` | Commit `.beads/` changes automatically; never pushes (see [Sync](#sync)). |
 | `scripts` | `{ "<name>": { "command": "…", "check": true } }` | none | Named shell commands for `/factory run`; checks are listed to the agent. A project script replaces a global one of the same name. |

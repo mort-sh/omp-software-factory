@@ -100,15 +100,15 @@ describe("widget content", () => {
 	test("widgetReadyLimit sets how many ready beads show; the fold row names the expand key", () => {
 		const ready = [b("p-1"), b("p-2"), b("p-3"), b("p-4"), b("p-5")];
 		expect(widgetLines(view({ ready, readyLimit: 1 }))).toEqual(["software factory · nudge · 5 ready", "p-1 P1 T p-1", "… 4 more ready"]);
-		expect(widgetLines(view({ ready, readyLimit: 0, expandKey: "Alt+Shift+E" })).slice(1)).toEqual(["… 5 more ready (Alt+Shift+E to expand)"]);
-		expect(widgetLines(view({ ready, readyLimit: 5, expandKey: "Alt+Shift+E" })).at(-1)).toBe("p-5 P1 T p-5");
+		expect(widgetLines(view({ ready, readyLimit: 0, expandKey: "Alt+Shift+R" })).slice(1)).toEqual(["… 5 more ready (Alt+Shift+R to expand)"]);
+		expect(widgetLines(view({ ready, readyLimit: 5, expandKey: "Alt+Shift+R" })).at(-1)).toBe("p-5 P1 T p-5");
 	});
 	test("unfolded, every ready bead shows, then a row that names the key to fold them again", () => {
 		const ready = [b("p-1"), b("p-2"), b("p-3"), b("p-4"), b("p-5")];
-		const lines = widgetLines(view({ ready, readyLimit: 2, expanded: true, expandKey: "Alt+Shift+E" }));
-		expect(lines.slice(1)).toEqual(["p-1 P1 T p-1", "p-2 P1 T p-2", "p-3 P1 T p-3", "p-4 P1 T p-4", "p-5 P1 T p-5", "(Alt+Shift+E to collapse)"]);
+		const lines = widgetLines(view({ ready, readyLimit: 2, expanded: true, expandKey: "Alt+Shift+R" }));
+		expect(lines.slice(1)).toEqual(["p-1 P1 T p-1", "p-2 P1 T p-2", "p-3 P1 T p-3", "p-4 P1 T p-4", "p-5 P1 T p-5", "(Alt+Shift+R to collapse)"]);
 		// Nothing was folded, so there is nothing to collapse.
-		expect(widgetLines(view({ ready: ready.slice(0, 2), readyLimit: 2, expanded: true, expandKey: "Alt+Shift+E" })).at(-1)).toBe("p-2 P1 T p-2");
+		expect(widgetLines(view({ ready: ready.slice(0, 2), readyLimit: 2, expanded: true, expandKey: "Alt+Shift+R" })).at(-1)).toBe("p-2 P1 T p-2");
 		// With no key bound the list still unfolds, with no hint.
 		expect(widgetLines(view({ ready, readyLimit: 2, expanded: true })).at(-1)).toBe("p-5 P1 T p-5");
 	});

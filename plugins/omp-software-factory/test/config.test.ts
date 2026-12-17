@@ -59,7 +59,7 @@ describe("sanitize", () => {
 		});
 	});
 	test("widgetReadyLimit keeps whole numbers 0-50 and drops the rest; expandShortcut is trimmed", () => {
-		expect(sanitize({ widgetReadyLimit: 7.9, expandShortcut: " alt+shift+e " })).toEqual({ widgetReadyLimit: 7, expandShortcut: "alt+shift+e" });
+		expect(sanitize({ widgetReadyLimit: 7.9, expandShortcut: " alt+shift+r " })).toEqual({ widgetReadyLimit: 7, expandShortcut: "alt+shift+r" });
 		expect(sanitize({ widgetReadyLimit: 500 })).toEqual({ widgetReadyLimit: 50 });
 		for (const bad of [-1, "3", Number.NaN]) expect(sanitize({ widgetReadyLimit: bad })).toEqual({});
 		expect(resolveConfig({ widgetReadyLimit: 5 }, {}).widgetReadyLimit).toBe(5);
