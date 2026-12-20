@@ -10,9 +10,9 @@
 		"extensions": ["./src/index.ts"]
 	},
 	"scripts": {
-		"test": "bun test",
+		"test": "bun scripts/test.ts",
 		"typecheck": "tsc --noEmit",
-		"verify": "bun run typecheck && bun test",
+		"verify": "bun run typecheck && bun run test",
 		"screenshots": "bun scripts/screenshots.ts"
 	},
 	"devDependencies": {
