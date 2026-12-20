@@ -587,7 +587,8 @@ export class Factory {
 			// The TUI widget already shows level, claims and the queue: the status row under the prompt is kept for
 			// problems only, so the status line stays right under the prompt.
 			const quiet = shows && ctx.mode === "tui" && this.#widget !== undefined && this.active && !syncFailed && !(this.level === "strict" && this.claimed.size === 0);
-			const status = !draws || quiet ? undefined : statusText(this.level, this.bd.health, this.claimedIds, this.bd.snapshot.ready.length, glyphs, syncFailed);
+			// With the factory off nothing is drawn: no widget and no status line. /factory turns it back on.
+			const status = !draws || quiet || this.level === "off" ? undefined : statusText(this.level, this.bd.health, this.claimedIds, this.bd.snapshot.ready.length, glyphs, syncFailed);
 			if (status !== this.#lastStatus) {
 				this.#lastStatus = status;
 				ctx.ui.setStatus(STATUS_KEY, status);

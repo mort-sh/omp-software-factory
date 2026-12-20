@@ -161,7 +161,7 @@ describe("session start + injection", () => {
 		expect(await h.fire("before_agent_start", { reason: "revive" })).toBeUndefined();
 		h.factory.setLevel("project", "off");
 		expect(await h.fire("before_agent_start", { reason: "prompt" })).toBeUndefined();
-		expect(h.status.get("software-factory")).toBe("factory: off");
+		expect(h.status.get("software-factory")).toBeUndefined();
 	});
 	test("level change re-injects the protocol", async () => {
 		const h = host();
@@ -190,7 +190,7 @@ describe("session start + injection", () => {
 			expect(await h.fire("session_stop", {})).toBeUndefined();
 		}
 	});
-	test("level off says off, not setup", async () => {
+	test("level off draws nothing, not even a setup hint", async () => {
 		fs.rmSync(path.join(dir, ".beads"), { recursive: true });
 		const off = host({ level: "off" });
 		await off.fire("session_start");
@@ -198,7 +198,8 @@ describe("session start + injection", () => {
 		expect(off.status.get("software-factory")).toBeUndefined();
 		off.factory.summoned = true;
 		off.factory.updateUi();
-		expect(off.status.get("software-factory")).toBe("factory: off");
+		expect(off.status.get("software-factory")).toBeUndefined();
+		expect(off.widgets.every(w => w.content === undefined)).toBe(true);
 	});
 	test("a workspace with .beads/ draws the status line without /factory, even before bd is installed", async () => {
 		const h = host({ level: "nudge", bin: path.join(dir, "no-such-bd") });
