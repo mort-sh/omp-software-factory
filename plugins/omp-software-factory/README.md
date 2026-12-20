@@ -79,7 +79,7 @@ glyphs below are the unicode preset and come from your symbol preset; the separa
 | Healthy. | `✓ factory: nudge · 3 ready` |
 | Healthy, with claims. | `✓ factory: strict · ⟳ bd-1 · 3 ready` (three or more claims show as `bd-1 +2`). |
 | `strict`, nothing claimed. | `✓ factory: strict · ▲ no claim · 3 ready` |
-| Level `off`. | `⦸ factory: off` |
+| Level `off`. | Nothing: the factory draws no status line and no widget until you pick a level with `/factory`. |
 | `bd` not on `PATH`, or no Beads database. | `run /factory setup for beads software-factory` (the widget is hidden). |
 | `bd` failing or hanging. | `✘ factory: bd error` |
 | `bd` healthy, but the last automatic sync failed. | `▲ factory: sync failed` |

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- With the level `off` the factory now draws nothing: the gray `factory: off` line above the prompt is gone. Pick a level with `/factory` to bring the status line and widget back.
+
 ## 0.8.0 - 2026-12-17
 
 - The factory draws nothing in a workspace without `.beads/` (here, above it, or at `BEADS_DIR`): no status line and no widget. Run `/factory` there to set Beads up, and the status line and widget appear. A workspace that already uses Beads shows them as before, even when `bd` is not installed yet.
