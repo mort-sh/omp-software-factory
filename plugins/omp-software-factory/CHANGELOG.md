@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.8.1 - 2026-12-20
+
 - With the level `off` the factory now draws nothing: the gray `factory: off` line above the prompt is gone. Pick a level with `/factory` to bring the status line and widget back.
 
 ## 0.8.0 - 2026-12-17
