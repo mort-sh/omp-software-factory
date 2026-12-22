@@ -68,11 +68,21 @@ bun run screenshots # regenerate docs/images/*.svg; rerun after changing src/ui.
                     # (test/screenshots.test.ts fails on stale pictures)
 ```
 
-From the repository root, `bun scripts/release.ts check` runs the release gate CI runs (the checks in
+From the repository root, `make ci` runs every CI job on the last commit, and `git push` runs most of them first
+(CONTRIBUTING.md, "Checks"). `bun scripts/release.ts check` runs the release gate alone (the checks in
 `.config/release.json`: `bun run verify` and the tests of the shared scripts). `bun scripts/omp-integration.ts`
 installs the plugin into a throwaway omp home and drives real omp sessions with it (`.config/omp-integration.json`
-says what to check; it needs `bd` on PATH); `--docker` does it with the newest omp in a container, as the
-omp integration workflow does on every pull request and daily.
+says what to check; it needs `bd` on PATH); `--docker` does it with the newest omp in a container, as
+`make ci` does and as GitHub does before a release.
+
+## GitHub Actions
+
+GitHub Actions minutes are limited, so GitHub runs the heavy checks only for a release. Yours run on this machine.
+
+- Run `make ci` before you push. The pre-push hook (`make setup` turns it on) runs the checks too; never skip it.
+- Merge with `make ship PR=<number>`, only when asked to. It checks the pull request here first.
+- Never add a workflow that starts on a push, a pull request or a schedule. Add new checks to `make ci`.
+- Start a hosted run only to cut a release.
 
 ## Commits, pull requests and releases
 
@@ -89,7 +99,7 @@ bun scripts/release.ts prepare minor             # or patch, major, X.Y.Z: opens
 The release pull request moves the `## Unreleased` notes under `## X.Y.Z - <date>` and sets the version in
 `plugins/omp-software-factory/package.json` and `.omp-plugin/marketplace.json`. Merging it makes CI tag `vX.Y.Z`, publish
 the GitHub release and start [mort-mart](https://github.com/mort-sh/mort-mart)'s sync, which pins the tag (catalog
-`sha` and `version`, the `plugins/omp-software-factory` submodule, README row and pictures; it also runs hourly). Never
+`sha` and `version`, the `plugins/omp-software-factory` submodule, README row and pictures; it also runs daily). Never
 tag, bump the version or move mort-mart's pin by hand.
 
 ## Architecture Overview

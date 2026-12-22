@@ -27,6 +27,15 @@ bd close <id>         # Complete work
 bd dolt push          # Push beads data to remote
 ```
 
+## GitHub Actions
+
+GitHub Actions minutes are limited, so GitHub runs the heavy checks only for a release. Yours run on this machine.
+
+- Run `make ci` before you push. The pre-push hook (`make setup` turns it on) runs the checks too; never skip it.
+- Merge with `make ship PR=<number>`, only when asked to. It checks the pull request here first.
+- Never add a workflow that starts on a push, a pull request or a schedule. Add new checks to `make ci`.
+- Start a hosted run only to cut a release.
+
 ## Non-Interactive Shell Commands
 
 **ALWAYS use non-interactive flags** with file operations to avoid hanging on confirmation prompts.
