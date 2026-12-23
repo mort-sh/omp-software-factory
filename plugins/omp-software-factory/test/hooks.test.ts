@@ -7,7 +7,7 @@ import { globalConfigPath } from "../src/config.ts";
 import { registerHooks } from "../src/hooks.ts";
 import type { WidgetMount } from "../src/render.tsx";
 import { CONTEXT_MESSAGE, Factory, type FactoryOptions, resetRegistryForTests, STATE_ENTRY } from "../src/state.ts";
-import { INSTALL_OFFER, type WidgetView } from "../src/ui.ts";
+import { installOffer, type WidgetView } from "../src/ui.ts";
 import { factoryClaim, factoryClose, factoryDiscover, factoryPlan, factoryStatus } from "../src/tools.ts";
 import { bead, FAKE_BD, spawnExec, tempDir, writeJson } from "./helpers.ts";
 
@@ -75,7 +75,7 @@ function host(
 		cwd: dir,
 		exec: options.exec ?? ((c, a, o) => spawnExec(env)(c, a, o)),
 		appendEntry: (customType, data) => entries.push({ type: "custom", customType, data }),
-		bd: { bin: options.bin ?? (options.exec ? "bd" : FAKE_BD), env: {}, timeoutMs: options.timeoutMs ?? 3000 },
+		bd: { bin: options.bin ?? (options.exec ? "bd" : FAKE_BD), env: {}, tracker: "bd", timeoutMs: options.timeoutMs ?? 3000 },
 		widget,
 		...(options.shortcutConflict ? { shortcutConflict: options.shortcutConflict } : {}),
 	});
@@ -387,12 +387,12 @@ describe("failure drills", () => {
 			},
 		});
 		await h.fire("session_start");
-		expect(h.notes).toContain(INSTALL_OFFER);
+		expect(h.notes).toContain(installOffer("bd"));
 		await settle();
 		expect(calls.some(call => call.includes("install"))).toBe(false);
 		expect(h.factory.bd.health).toBe("no-binary");
 		await h.fire("session_switch");
-		expect(h.notes.filter(n => n === INSTALL_OFFER)).toHaveLength(1);
+		expect(h.notes.filter(n => n === installOffer("bd"))).toHaveLength(1);
 	});
 	test("tool_call survives hostile events and a broken ctx", async () => {
 		const h = host({ level: "strict" });

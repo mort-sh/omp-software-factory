@@ -21,6 +21,7 @@ const READY = [
 	{ id: "p-4", title: "Four", status: "open", priority: 2, type: "task" },
 ];
 const gate = (over: Partial<GateInput>): GateInput => ({
+	tracker: "bd",
 	level: "strict",
 	health: "ready",
 	toolName: "write",

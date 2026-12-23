@@ -1,9 +1,11 @@
 /** Prompt text builders. Pure; kept short and stable so they cache well. */
-import type { Bead, Snapshot } from "./bd.ts";
+import type { Bead, Snapshot, Tracker } from "./bd.ts";
 import type { Level } from "./config.ts";
 
-export const NUDGE_TEXT =
-	"No bead claimed. Claim one with `bd update <id> --claim` (or `bd ready --claim --json`) or create one with `bd create`, then continue.";
+export function nudgeText(tracker: Tracker = "br"): string {
+	const claimTop = tracker === "br" ? "take one from `br ready --json`" : "`bd ready --claim --json`";
+	return `No bead claimed. Claim one with \`${tracker} update <id> --claim\` (or ${claimTop}) or create one with \`${tracker} create\`, then continue.`;
+}
 
 export const SETUP_REQUIRED_TEXT =
 	"[software-factory] Beads work tracking is not set up in this project, so it is inactive. Ask the user to run `/factory setup` to set it up.";
@@ -20,20 +22,21 @@ function checkLine(name: string, command: string): string {
 	return `  ${name}: ${text.length > CHECK_TEXT_MAX ? `${text.slice(0, CHECK_TEXT_MAX - 1)}…` : text}`;
 }
 
-export function staticProtocol(level: Level, isSubagent: boolean, checks: readonly { name: string; command: string }[] = []): string {
+export function staticProtocol(level: Level, isSubagent: boolean, checks: readonly { name: string; command: string }[] = [], tracker: Tracker = "br"): string {
+	const reference = tracker === "br" ? "br robot-docs guide" : "bd prime";
 	const lines = [
-		`[software-factory: ${level}] This project tracks all work as Beads (\`bd\`). Follow this protocol:`,
-		"- Pull work from `bd ready`. Claim a bead with `bd update <id> --claim` BEFORE editing files.",
-		"- One bead per unit of work. File anything you discover as a new bead linked to the current one (`bd create \"...\" --deps discovered-from:<id>`). Never keep markdown TODO lists.",
-		"- Close with a reason when done: `bd close <id> --reason \"...\"`. If you must stop early, record handoff notes: `bd update <id> --append-notes \"...\"`.",
+		`[software-factory: ${level}] This project tracks all work as Beads (\`${tracker}\`). Follow this protocol:`,
+		`- Pull work from \`${tracker} ready\`. Claim a bead with \`${tracker} update <id> --claim\` BEFORE editing files.`,
+		`- One bead per unit of work. File anything you discover as a new bead linked to the current one (\`${tracker} create "..." --deps discovered-from:<id>\`). Never keep markdown TODO lists.`,
+		`- Close with a reason when done: \`${tracker} close <id> --reason "..."\`. If you must stop early, record handoff notes: \`${tracker} update <id> --append-notes "..."\`.`,
 		"- When delegating with `task`, give each subagent exactly one bead id and tell it to claim it, do the work, and close it.",
-		"- Use `--json` on bd commands. Run `bd prime` if you need the full workflow reference.",
+		`- Use \`--json\` on ${tracker} commands. Run \`${reference}\` if you need the full workflow reference.`,
 	];
 	if (isSubagent) {
-		lines.push("- You are a subagent: drive beads through `bash` + `bd`. Work only the bead you were given.");
+		lines.push(`- You are a subagent: drive beads through \`bash\` + \`${tracker}\`. Work only the bead you were given.`);
 	} else {
 		lines.push(
-			"- Shortcuts: tools `factory_status`, `factory_claim`, `factory_close`, `factory_discover`, `factory_plan` wrap the same bd operations.",
+			`- Shortcuts: tools \`factory_status\`, \`factory_claim\`, \`factory_close\`, \`factory_discover\`, \`factory_plan\` wrap the same ${tracker} operations.`,
 		);
 	}
 	if (level === "strict") {
@@ -82,15 +85,15 @@ export function hashText(text: string): string {
 	return (h >>> 0).toString(16);
 }
 
-export function blockReason(ready: readonly Bead[]): string {
+export function blockReason(ready: readonly Bead[], tracker: Tracker = "br"): string {
 	const top = ready.slice(0, 3);
 	const next =
 		top.length > 0
-			? `Ready beads: ${top.map(b => `${b.id} (${b.title})`).join("; ")}. Claim one with \`bd update ${top[0]?.id} --claim\` (or the factory_claim tool), then retry this edit.`
-			: "No beads are ready. Create one with `bd create \"<title>\" -t task`, claim it with `bd update <id> --claim`, then retry this edit.";
+			? `Ready beads: ${top.map(b => `${b.id} (${b.title})`).join("; ")}. Claim one with \`${tracker} update ${top[0]?.id} --claim\` (or the factory_claim tool), then retry this edit.`
+			: `No beads are ready. Create one with \`${tracker} create "<title>" -t task\`, claim it with \`${tracker} update <id> --claim\`, then retry this edit.`;
 	return `[software-factory: strict] Edit blocked: this session holds no claimed bead. ${next}`;
 }
 
-export function stopText(ids: readonly string[]): string {
-	return `You still hold ${ids.join(", ")}. Close each with a reason (\`bd close <id> --reason "..."\`), or update it with handoff notes and release it (\`bd update <id> --append-notes "..." --status open --assignee ""\`). File any follow-up work as new beads.`;
+export function stopText(ids: readonly string[], tracker: Tracker = "br"): string {
+	return `You still hold ${ids.join(", ")}. Close each with a reason (\`${tracker} close <id> --reason "..."\`), or update it with handoff notes and release it (\`${tracker} update <id> --append-notes "..." --status open --assignee ""\`). File any follow-up work as new beads.`;
 }

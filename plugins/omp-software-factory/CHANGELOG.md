@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Breaking:** the factory now drives `br` (beads_rust) instead of `bd`. To keep using `bd`, run `/factory config tracker bd` (add `--global` for every project). In a project whose `.beads/` belongs to `bd`, the factory changes nothing and tells you to switch.
+- New setting `tracker` (`br` or `bd`, default `br`). The work protocol, block messages, status line, control panel and `/factory setup` (including install options) follow it.
+
 ## 0.8.1 - 2026-12-20
 
 - With the level `off` the factory now draws nothing: the gray `factory: off` line above the prompt is gone. Pick a level with `/factory` to bring the status line and widget back.

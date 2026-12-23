@@ -5,7 +5,7 @@
 <h1 align="center">software factory for omp</h1>
 
 <p align="center">
-  Makes <a href="https://github.com/gastownhall/beads">Beads</a> (<code>bd</code>) the backbone of every
+  Makes <a href="https://github.com/Dicklesworthstone/beads_rust">Beads</a> (<code>br</code>, or <code>bd</code>) the backbone of every
   <a href="https://omp.sh">omp</a> session: claim before you edit, close when done.
 </p>
 
@@ -15,16 +15,16 @@
 
 An omp extension that pulls work from a Beads dependency graph, requires a claim before files are touched, asks for a
 close or handoff when the agent stops, and carries that state through compaction, `/branch` and resume. It does not
-replace `bd`, keeps no task list of its own, and never bricks a session. It is off until you run `/factory` and pick a
-level. Until `bd` is installed and the project has a `.beads/` database it shows one hint to run `/factory setup` and
-enforces nothing; if `bd` errors or hangs, it shows one notice and stops enforcing.
+replace `br` or `bd`, keeps no task list of its own, and never bricks a session. It is off until you run `/factory` and pick a
+level. Until `br` is installed and the project has a `.beads/` database it shows one hint to run `/factory setup` and
+enforces nothing; if `br` errors or hangs, it shows one notice and stops enforcing.
 
 | Piece | What it does |
 |---|---|
 | **Protocol injection** | Adds a short work protocol and the live ready queue to the agent's context, so it picks up beads without being told to. |
-| **Claim gate** | Tracks which beads this session has claimed, whether the agent used `bd` in bash or the `factory_*` tools. In `strict`, blocks file edits until the session holds a claimed bead; the block message names the exact next step. |
+| **Claim gate** | Tracks which beads this session has claimed, whether the agent used `br` or `bd` in bash or the `factory_*` tools. In `strict`, blocks file edits until the session holds a claimed bead; the block message names the exact next step. |
 | **Stop gate** | Asks the agent to close or hand off its beads before it stops. |
-| **Status line** | Shows problems under the prompt (`no claim` in `strict`, setup required, `bd error`, `sync failed`), each with a glyph from omp's symbol preset; without the TUI widget it also shows the level, claimed beads and the ready count. |
+| **Status line** | Shows problems under the prompt (`no claim` in `strict`, setup required, `br error`, `sync failed`), each with a glyph from omp's symbol preset; without the TUI widget it also shows the level, claimed beads and the ready count. |
 | **Widget** | On by default (`"widget": false` hides it): a rounded box, the last block below the prompt, with this session's claimed beads and the top three ready beads. It survives `/new` and `/resume`. |
 | **`/factory`** | One place to manage the extension: level, settings, presets and scripts in one keyboard-driven control panel, and guided Beads setup. Tab completion everywhere. |
 | **`factory_*` tools** | Let the agent claim, close, discover and plan beads, and read the queue. The tools draw their own cards in the transcript. |
@@ -36,12 +36,32 @@ enforces nothing; if `bd` errors or hangs, it shows one notice and stops enforci
 ## Install
 
 Requires omp 19 (`@oh-my-pi/pi-coding-agent` and `@oh-my-pi/pi-tui` `^19` are peer dependencies, see `package.json`)
-and Beads (`bd`). Install Beads with `brew install beads` or `npm install -g @beads/bd`.
+and a Beads tracker: `br` ([beads_rust](https://github.com/Dicklesworthstone/beads_rust), the default) or `bd`
+([Beads](https://github.com/gastownhall/beads)). Install `br` with `brew install dicklesworthstone/tap/br`, or `bd` with
+`brew install beads` or `npm install -g @beads/bd`.
+
+### `br` or `bd`
+
+The `tracker` setting picks the command, `br` unless you say otherwise:
+
+```text
+/factory config tracker bd            # this project
+/factory config tracker bd --global   # every project
+```
+
+Existing `bd` projects need this. `br` cannot read a `bd` (Dolt) database, so in such a project the factory runs
+nothing, says so once, and enforces nothing until you switch. The other way round, the factory does not convert data
+between the two.
+
+With `br`, the factory claims the top ready bead with `br ready` plus `br update <id> --claim`, runs `br init` in setup
+(stealth mode adds `.beads/` to `.git/info/exclude`), and leaves the JSONL export and database rebuild to `br` itself.
+What this page says about `bd export`, `bd bootstrap` and Dolt applies to `bd` only.
 
 | Component | Tested version |
 |---|---|
 | omp | `19.4.9` (package source and types), `19.4.10` (installed binary) |
 | `@oh-my-pi/pi-tui` | `19.4.9` |
+| br (beads_rust) | `0.7.6` |
 | bd (Beads) | `1.3.4` |
 
 ```bash
@@ -67,10 +87,10 @@ In a project without Beads, run `/factory setup`.
 
 ## The status line and widget
 
-The status line is one row of text that omp draws for the extension, under the prompt. Nothing shows until the first bd
+The status line is one row of text that omp draws for the extension, under the prompt. Nothing shows until the first tracker
 check finishes. In the interactive TUI, while the widget is shown and nothing is wrong, the row is left out: the widget
 already says the level, the claims and the queue, and omp's own status line stays right under the prompt. Every
-problem below (no claim in `strict`, setup required, `bd` failing, a failed sync) still shows there. RPC clients and
+problem below (no claim in `strict`, setup required, `br` failing, a failed sync) still shows there. RPC clients and
 `"widget": false` always get the row. omp strips colors from status text, so meaning is carried by words and glyphs. The
 glyphs below are the unicode preset and come from your symbol preset; the separator is ` · `, or ` - ` in the ascii preset.
 
@@ -80,11 +100,11 @@ glyphs below are the unicode preset and come from your symbol preset; the separa
 | Healthy, with claims. | `✓ factory: strict · ⟳ bd-1 · 3 ready` (three or more claims show as `bd-1 +2`). |
 | `strict`, nothing claimed. | `✓ factory: strict · ▲ no claim · 3 ready` |
 | Level `off`. | Nothing: the factory draws no status line and no widget until you pick a level with `/factory`. |
-| `bd` not on `PATH`, or no Beads database. | `run /factory setup for beads software-factory` (the widget is hidden). |
-| `bd` failing or hanging. | `✘ factory: bd error` |
-| `bd` healthy, but the last automatic sync failed. | `▲ factory: sync failed` |
+| `br` not on `PATH`, or no Beads database. | `run /factory setup for beads software-factory` (the widget is hidden). |
+| `br` failing or hanging. | `✘ factory: br error` |
+| `br` healthy, but the last automatic sync failed. | `▲ factory: sync failed` |
 
-The widget is on by default (`"widget": false` hides it). It shows below the editor while the level is not `off` and `bd` is
+The widget is on by default (`"widget": false` hides it). It shows below the editor while the level is not `off` and `br` is
 healthy; while setup is required it is hidden and the status line's one-line hint stands in for it.
 It is a rounded box like omp's own cards, drawn in the warning color while the data is stale. It
 stays the last block below the prompt: widgets other extensions put there in the same session (omp-worktrunk-extension's
@@ -124,7 +144,7 @@ The left picture is the unicode preset, the right the ascii preset; the widget f
 The factory starts `off`. While no layer sets the level, `/factory` opens setup at the level step, with `nudge` first;
 the choice goes to the project file, and from then on `/factory` opens the control panel.
 
-In `strict`, these still work without a claim: reading and searching, `bd` commands, paths in `strict.allowPaths`, and
+In `strict`, these still work without a claim: reading and searching, `br` and `bd` commands, paths in `strict.allowPaths`, and
 files outside the project directory.
 
 <p align="center">
@@ -149,7 +169,7 @@ it). While the project needs setup, `/factory` opens [setup](#setup) instead.
 
 | Tab | Shows | Keys |
 |---|---|---|
-| Overview | The level and the layer it comes from, `bd` health and version, the `.beads` folder, claims, the queue, the matching preset, scripts and both settings files. | `⏎` cycles the level |
+| Overview | The level and the layer it comes from, tracker health and version, the `.beads` folder, claims, the queue, the matching preset, scripts and both settings files. | `⏎` cycles the level |
 | Settings | Every setting with the layer its value comes from (`project`, `global` or `default`) and the value; under the list, what the selected key does and its value in each layer. | `⏎` toggles a true/false, cycles a choice, opens the `strict.allowPaths` list, or edits a number or chord in place; `␣` only toggles or cycles. In the list, `⏎` on `add a glob…` or `a` adds one, `⏎` on a glob or `d` removes it. |
 | Presets | The presets, `✓` on the one the settings match, and under the list what applying the selected one would change in the layer you write to (`level nudge → strict · …`), or that it matches. Opens on the matching preset. | `⏎` applies, `s` saves the current settings as a global preset (named in place), `d` deletes a user preset |
 | Scripts | Each script, its layer, whether it is a check, and the result of its last run in this panel; the output tail of the selected one. A running script shows a spinner. | `⏎` runs, `x` stops a running one, `a` adds (name, then command), `c` toggles the check, `d` removes |
@@ -174,7 +194,7 @@ closes posts its result card to the transcript when it finishes. When the projec
 writing to, the panel says that the project value wins there.
 
 <p align="center">
-  <img src="../../docs/images/panel-overview.svg" alt="The control panel on the Overview tab: tabs Overview, Settings, Presets, Scripts and Help; writing to project; level strict from project, bd ready v1.3.4, beads .beads, claimed acme-9k2, queue 4 ready · 1 blocked, preset strict, scripts 1 · 1 check, and both settings files; key hints at the bottom" width="708">
+  <img src="../../docs/images/panel-overview.svg" alt="The control panel on the Overview tab: tabs Overview, Settings, Presets, Scripts and Help; writing to project; level strict from project, br ready v0.7.6, beads .beads, claimed acme-9k2, queue 4 ready · 1 blocked, preset strict, scripts 1 · 1 check, and both settings files; key hints at the bottom" width="708">
 </p>
 
 <p align="center">
@@ -189,8 +209,8 @@ In print, JSON and RPC modes `/factory` prints the status and the short help, an
 |---|---|
 | `/factory <off\|nudge\|strict> [--global]` | Sets the level for this project, or with `--global` the global default. |
 | `/factory reset` | Drops the project level and inherits the global one. |
-| `/factory status` | Re-checks `bd` (so a `bd` installed mid-session is picked up), then opens the control panel on Overview. In other modes it prints the same facts as text. |
-| `/factory debug [on\|off] [--global]` | Without a value, flips the `debug` setting. Off (the default), `bd` problems show only in the status line (`factory: bd error`, or `setup required` after a failed `bd` install); on, they also pop up as warnings with `bd`'s error message. Turning it on while `bd` is failing shows that warning at once. |
+| `/factory status` | Re-checks the tracker (so one installed mid-session is picked up), then opens the control panel on Overview. In other modes it prints the same facts as text. |
+| `/factory debug [on\|off] [--global]` | Without a value, flips the `debug` setting. Off (the default), tracker problems show only in the status line (`factory: br error`, or `setup required` after a failed install); on, they also pop up as warnings with the tracker's error message. Turning it on while it is failing shows that warning at once. |
 
 The shortcut `alt+shift+s` cycles `off → nudge → strict` for the project. Changes apply immediately; no restart is
 needed.
@@ -199,18 +219,18 @@ needed.
 
 | Command | Effect |
 |---|---|
-| `/factory setup` | Guided and safe to repeat. In the TUI it is a panel with three visible steps, each with what it does and why: 1, `bd` installed: when it is missing, shows how to install it (`brew install beads` or `npm install -g @beads/bd`), offers each installer found on this machine with the global command it runs (`brew install beads`, `npm install -g @beads/bd` or `go install …`; it runs only after you pick it and confirm) and lets you check again without leaving; 2, Beads database: runs `bd init --skip-agents`, plain or in stealth mode (keeps `.beads/` out of git); 3, level or preset (when no layer sets the level yet, `nudge` is offered first and there is no keep option). A spinner shows while a process runs and errors show in place; `bd init` and an installer cannot be interrupted (the hint row says so), so bd's database is never left half made. The summary says when stealth mode was applied. It ends with a summary and opens the control panel on `⏎`. `Esc` before the database exists cancels with nothing created (`factory: setup cancelled; nothing was created`); `Esc` at the level step finishes setup and leaves the level as it is. On a project that is already set up it says so and changes nothing. |
-| `/factory setup --yes [--stealth]` | No dialogs: runs `bd init` (`--stealth` keeps `.beads/` out of git). It never installs `bd`; without `bd` it prints how to install it. Needed in print, JSON and RPC modes. |
+| `/factory setup` | Guided and safe to repeat. In the TUI it is a panel with three visible steps, each with what it does and why: 1, tracker installed: when it is missing, shows how to install it, offers each installer found on this machine with the global command it runs (for `br`: `brew install dicklesworthstone/tap/br` or the beads_rust install script; for `bd`: `brew install beads`, `npm install -g @beads/bd` or `go install …`; it runs only after you pick it and confirm) and lets you check again without leaving; 2, Beads database: runs `br init` (or `bd init --skip-agents`), plain or in stealth mode (keeps `.beads/` out of git); 3, level or preset (when no layer sets the level yet, `nudge` is offered first and there is no keep option). A spinner shows while a process runs and errors show in place; initializing and installing cannot be interrupted (the hint row says so), so the database is never left half made. The summary says when stealth mode was applied. It ends with a summary and opens the control panel on `⏎`. `Esc` before the database exists cancels with nothing created (`factory: setup cancelled; nothing was created`); `Esc` at the level step finishes setup and leaves the level as it is. On a project that is already set up it says so and changes nothing. |
+| `/factory setup --yes [--stealth]` | No dialogs: runs `br init` or `bd init` (`--stealth` keeps `.beads/` out of git). It never installs the tracker; without it, it prints how to install it. Needed in print, JSON and RPC modes. |
 
 <p align="center">
-  <img src="../../docs/images/panel-setup.svg" alt="The setup panel: step 1 bd installed (done, bd v1.3.4), step 2 Beads database (current, none in ~/code/acme), step 3 level or preset (waiting); an explanation of bd init and stealth mode; the choices Initialize Beads here and Initialize in stealth mode; key hints" width="708">
+  <img src="../../docs/images/panel-setup.svg" alt="The setup panel: step 1 br installed (done, br v0.7.6), step 2 Beads database (current, none in ~/code/acme), step 3 level or preset (waiting); an explanation of br init and stealth mode; the choices Initialize Beads here and Initialize in stealth mode; key hints" width="708">
 </p>
 
 Right after `bd init`, bd can hold its workspace lock for a moment; the extension waits and retries (bounded) instead of
 reporting it, and if bd is still busy it says so in one line.
 
 While setup is required, the widget is hidden and the status line shows only `run /factory setup for beads
-software-factory`. At a level other than `off`, a Beads project on a machine without `bd` gets one notice that points to
+software-factory`. At a level other than `off`, a Beads project on a machine without `br` gets one notice that points to
 `/factory setup`; nothing is installed until you confirm an installer there. The agent is told once to ask you for
 `/factory setup`, and the `factory_*` tools refuse with the same pointer. Nothing is gated or nudged.
 
@@ -302,7 +322,7 @@ reads `setup required · run /factory setup`. The text the model sees is unchang
   <img src="../../docs/images/tool-cards.svg" alt="Three tool cards: Factory Claim succeeding for acme-9k2 with its title; a collapsed Factory Status with one claimed bead, four ready beads and &quot;… 2 more ready (Ctrl+O to expand)&quot;; and a red Factory Claim error &quot;Claim failed: acme-3fd already claimed by alice&quot;" width="708">
 </p>
 
-Subagents do not get extension tools. They use `bd` through bash, and the hooks still observe them.
+Subagents do not get extension tools. They use `br` (or `bd`) through bash, and the hooks still observe them.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/mort-sh/branding/refs/heads/main/Icons/icon_med@0.25x.png" alt="" width="24">
@@ -317,6 +337,7 @@ Two plain JSON files. Project values win over global values, key by key (scripts
 
 ```json
 {
+  "tracker": "br",
   "level": "nudge",
   "strict": {
     "allowPaths": [".beads/**", "AGENTS.md", "docs/**"],
@@ -337,6 +358,7 @@ Two plain JSON files. Project values win over global values, key by key (scripts
 
 | Key | Values | Default | Meaning |
 |---|---|---|---|
+| `tracker` | `br`, `bd` | `br` | The Beads command to drive (see [`br` or `bd`](#br-or-bd)). |
 | `level` | `off`, `nudge`, `strict` | `off` | The level. Omit it in the project file to inherit the global level. |
 | `strict.allowPaths` | list of project-relative globs | `[".beads/**", "AGENTS.md", "docs/**"]` | Paths that can be edited without a claim. `docs/` and `docs` both cover the whole directory. |
 | `strict.gateBash` | `true`, `false` | `false` | Also gate bash commands that look mutating. |
@@ -346,7 +368,7 @@ Two plain JSON files. Project values win over global values, key by key (scripts
 | `widget` | `true`, `false` | `true` | Show claimed beads and the top ready beads below the editor (see [the widget](#the-status-line-and-widget)). |
 | `widgetReadyLimit` | number, 0-50 | `3` | How many ready beads the widget lists before the rest fold into `… N more ready`. |
 | `expandShortcut` | a chord, or `""` | `"alt+shift+r"` | Chord that shows every ready bead in the widget, then folds them again. `""` disables it. Changing it needs a restart. |
-| `debug` | `true`, `false` | `false` | Pop up `bd` problems (failing or hanging `bd`, a failed `bd bootstrap` or `bd` install) as notices. Off, only the status line shows them. `/factory debug` flips it. |
+| `debug` | `true`, `false` | `false` | Pop up tracker problems (a failing or hanging tracker, a failed `bd bootstrap` or install) as notices. Off, only the status line shows them. `/factory debug` flips it. |
 | `sync` | `true`, `false` | `true` | Commit `.beads/` changes automatically; never pushes (see [Sync](#sync)). |
 | `scripts` | `{ "<name>": { "command": "…", "check": true } }` | none | Named shell commands for `/factory run`; checks are listed to the agent. A project script replaces a global one of the same name. |
 | `presets` | global file only: `{ "<name>": { "level": …, "strict": { "gateBash": … }, "stopGate": …, "widget": … } }` | none | User presets (see [Presets](#presets)). |
@@ -366,7 +388,7 @@ start and on every `/factory` change.
 ## Sync
 
 With `sync` on (the default), the main session commits the project's Beads changes to git in the background. It
-syncs 20 seconds after the last `bd` write it sees (a `factory_*` tool or a `bd` command in bash that is not a read),
+syncs 20 seconds after the last tracker write it sees (a `factory_*` tool or a `br`/`bd` command in bash that is not a read),
 when the agent stops, and at session start unless the project synced in the last 15 minutes. A sync:
 
 1. With `export.auto` on (the project keeps a JSONL export such as `.beads/issues.jsonl` in git), runs
@@ -404,10 +426,11 @@ Embedded-mode `bd` is single-writer. For heavy parallel fan-out, initialize Bead
 
 | Symptom | Cause and fix |
 |---|---|
-| Status shows `run /factory setup for beads software-factory`. | `bd` is not on `PATH`, or the project has no `.beads/`. Run `/factory setup`; it shows how to install Beads and runs `bd init`. |
-| Status shows `factory: bd error`. | `bd` is failing or hanging. Run `/factory status` to see the last error, or `/factory debug on` to have it pop up. Enforcement is paused meanwhile. |
+| Status shows `run /factory setup for beads software-factory`. | `br` (or `bd`) is not on `PATH`, or the project has no `.beads/`. Run `/factory setup`; it shows how to install Beads and runs `br init` (or `bd init`). |
+| Status shows `factory: br error` in a project that already used `bd`. | Its `.beads/` is a Dolt database. Run `/factory config tracker bd`. |
+| Status shows `factory: br error` (or `bd error`). | The tracker is failing or hanging. Run `/factory status` to see the last error, or `/factory debug on` to have it pop up. Enforcement is paused meanwhile. |
 | Nothing happens after install. | Fully restart omp. |
-| Edit blocked in `strict`. | Claim a bead (`bd update <id> --claim` or `factory_claim`), or press `alt+shift+s` to change level. |
+| Edit blocked in `strict`. | Claim a bead (`br update <id> --claim` or `factory_claim`), or press `alt+shift+s` to change level. |
 | The shortcut moves the cursor a word instead of cycling the level. | An older config still sets `"shortcut": "alt+shift+f"`. Without the kitty keyboard protocol or modifyOtherKeys (for example in tmux), the terminal sends `ESC F`, which omp reads as `alt+right`. Remove the key or set `alt+shift+s`. |
 | On macOS, the shortcut does nothing or types a character like `Í`. | The terminal treats Option as a key for typing accented letters, so `alt+shift+s` never reaches omp. Make Option send Alt: in kitty, add `macos_option_as_alt left` to `kitty.conf` and restart kitty; in Ghostty, `macos-option-as-alt = left`; in iTerm2, set Profiles > Keys > Left Option key to `Esc+`; in Terminal.app, tick Settings > Profiles > Keyboard > Use Option as Meta key. tmux passes Alt through as it is. omp's own Alt shortcuts need the same setting. Or pick a chord without Alt: `/factory config shortcut <chord>`, then restart omp. |
 | Shortcut warning at startup. | The chord is taken. Run `/factory config shortcut <chord>` (or `""` to turn it off), then restart omp. |
@@ -427,13 +450,13 @@ Embedded-mode `bd` is single-writer. For heavy parallel fan-out, initialize Bead
 **A claim whose bead id cannot be read from the command output is adopted late.** For example with
 `bd ready --claim | jq ...`, the session adopts whichever beads became in progress by the next refresh.
 
-**Claim leases are not renewed.** A long-held claim may show as expired in `bd`.
+**Claim leases are not renewed.** A long-held claim may show as expired in the tracker.
 
 **`gateBash` uses a conservative allowlist of read-only commands.** Anything unrecognized counts as mutating.
 
 **The stop gate asks at most twice per prompt and never hard-blocks.**
 
-**Bead state can lag changes made elsewhere.** It is refreshed after each observed `bd` command and every 60 seconds;
+**Bead state can lag changes made elsewhere.** It is refreshed after each observed `br` or `bd` command and every 60 seconds;
 changes made in another terminal can take up to a minute to appear.
 
 **The control panel, tool cards, transcript cards and the themed widget need the interactive TUI.** RPC and ACP clients
@@ -451,7 +474,7 @@ get text and plain lines.
 ```bash
 cd plugins/omp-software-factory
 bun install          # install dev dependencies
-bun test             # unit tests, plus integration tests when bd is installed
+bun test             # unit tests, plus integration tests when br or bd is installed
 bun run typecheck    # tsc --noEmit
 bun run screenshots  # regenerate docs/images/*.svg
 ```
@@ -462,7 +485,7 @@ src/
   hooks.ts      event handlers; every handler is wrapped so a failure degrades to no-op
   gate.ts       pure tool_call classification and decisions; no I/O, no host imports
   state.ts      session state, claim reconciliation and the runtime container
-  bd.ts         bd adapter: injected exec, --json, short timeout, never throws
+  bd.ts         br/bd adapter: injected exec, --json, short timeout, never throws
   config.ts     layered config: defaults <- global <- project, plain JSON, atomic writes
   protocol.ts   prompt text builders; pure, short and stable so they cache well
   ui.ts         what the status line, widget, tool cards, transcript cards and /factory messages say; pure and host-free
@@ -471,7 +494,7 @@ src/
   render.tsx    the terminal surfaces (widget, control panel, tool cards, transcript cards): pi-tui nodes over ui.ts and panel.ts
   command.ts    /factory command: panel actions, setup, argument forms everywhere
   cli.ts        the /factory grammar: parsing, help, completion, "did you mean"; pure
-  tools.ts      the factory_* tools, thin wrappers over the bd adapter
+  tools.ts      the factory_* tools, thin wrappers over the tracker adapter
 test/           bun:test suites; render.test.ts paints nodes on pi-tui's terminal backend at four widths
 scripts/        screenshots.ts, the generator for docs/images/*.svg
 ```
@@ -492,7 +515,7 @@ building is in [docs/VERIFIED.md](../../docs/VERIFIED.md), and the omp integrati
 
 ## Attribution
 
-Built on [Beads](https://github.com/gastownhall/beads) by gastownhall and [Oh My Pi](https://github.com/can1357/oh-my-pi).
+Built on [beads_rust](https://github.com/Dicklesworthstone/beads_rust) by Jeffrey Emanuel, [Beads](https://github.com/gastownhall/beads) by gastownhall and [Oh My Pi](https://github.com/can1357/oh-my-pi).
 Licensed under [MIT](../../LICENSE).
 
 <p align="center">

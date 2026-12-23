@@ -3,9 +3,9 @@
  * the tool_call hook is fail-closed, so everything here must be fast and total.
  */
 import * as path from "node:path";
-import type { BdHealth, Bead } from "./bd.ts";
+import type { BdHealth, Bead, Tracker } from "./bd.ts";
 import type { FactoryConfig } from "./config.ts";
-import { blockReason, NUDGE_TEXT } from "./protocol.ts";
+import { blockReason, nudgeText } from "./protocol.ts";
 
 /** Built-in tools that mutate files. `apply_patch` is the edit tool's wire name in patch mode. */
 export const MUTATING_TOOLS: ReadonlySet<string> = new Set(["edit", "write", "ast_edit", "apply_patch", "notebook_edit"]);
@@ -126,7 +126,7 @@ export function allTargetsAllowed(roots: string | readonly string[], targets: re
 // ---------------------------------------------------------------------------
 
 const READONLY_COMMANDS: ReadonlySet<string> = new Set([
-	"bd", "ls", "cat", "head", "tail", "grep", "rg", "fd", "find", "pwd", "echo", "printf", "wc", "which", "type",
+	"br", "bd", "ls", "cat", "head", "tail", "grep", "rg", "fd", "find", "pwd", "echo", "printf", "wc", "which", "type",
 	"file", "stat", "du", "df", "tree", "diff", "sort", "uniq", "cut", "jq", "date", "true", "false", "test", "[",
 	"cd", "less", "more", "bat", "eza", "ps", "whoami", "uname", "basename", "dirname", "realpath", "sleep", "sed",
 	"fi", "done", "esac",
@@ -264,10 +264,10 @@ export function splitCommands(command: string): string[][] {
 	return parseShell(command).commands;
 }
 
-/** `bd` invocations inside a bash command line, as argv without the leading `bd`. */
+/** `br` and `bd` invocations inside a bash command line, as argv without the command itself. */
 export function bdInvocations(command: string): string[][] {
 	return splitCommands(command)
-		.filter(words => path.basename(words[0] ?? "") === "bd")
+		.filter(words => /^(?:br|bd)$/.test(path.basename(words[0] ?? "")))
 		.map(words => words.slice(1));
 }
 
@@ -318,6 +318,8 @@ export function bashLooksMutating(command: string): boolean {
 // ---------------------------------------------------------------------------
 
 export interface GateInput {
+	/** Names the command in the nudge and block texts; `br` when unset. */
+	tracker?: Tracker;
 	level: FactoryConfig["level"];
 	health: BdHealth;
 	toolName: string;
@@ -355,6 +357,6 @@ export function decide(g: GateInput): GateDecision {
 	if (allTargetsAllowed(g.realCwd && g.realCwd !== g.cwd ? [g.cwd, g.realCwd] : [g.cwd], targets, g.strict.allowPaths)) return PASS;
 	if (g.hasClaim) return PASS;
 
-	if (g.level === "nudge") return g.nudgedThisTurn ? PASS : { kind: "nudge", text: NUDGE_TEXT };
-	return { kind: "block", reason: blockReason(g.ready) };
+	if (g.level === "nudge") return g.nudgedThisTurn ? PASS : { kind: "nudge", text: nudgeText(g.tracker) };
+	return { kind: "block", reason: blockReason(g.ready, g.tracker) };
 }

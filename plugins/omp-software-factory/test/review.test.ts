@@ -5,7 +5,7 @@ import * as path from "node:path";
 import { EMPTY_SNAPSHOT, extractJsonDocs } from "../src/bd.ts";
 import { DEFAULTS, loadConfig, projectConfigPath, writeLayer } from "../src/config.ts";
 import { allTargetsAllowed, bashLooksMutating, bdInvocations, decide, matchesAny, mutationTargets, relativeTarget } from "../src/gate.ts";
-import { NUDGE_TEXT } from "../src/protocol.ts";
+import { nudgeText } from "../src/protocol.ts";
 import { Factory, reconcileBdCommand } from "../src/state.ts";
 import { tempDir } from "./helpers.ts";
 
@@ -21,7 +21,8 @@ describe("C1: ids with multi-hyphen prefixes", () => {
 describe("I1/I2: bd ready --claim attribution", () => {
 	test("text output without --json", () => {
 		expect(reconcileBdCommand("bd ready --claim", "✓ Claimed issue: my-proj-8ub — Fix thing", false).add).toEqual(["my-proj-8ub"]);
-		expect(NUDGE_TEXT).toContain("bd ready --claim --json");
+		expect(nudgeText("bd")).toContain("bd ready --claim --json");
+		expect(nudgeText()).not.toContain("--claim --json");
 	});
 	test("titles with braces parse", () => {
 		expect(reconcileBdCommand("bd ready --claim --json", JSON.stringify([ip("a-1", "Fix {foo} template")]), false).add).toEqual(["a-1"]);

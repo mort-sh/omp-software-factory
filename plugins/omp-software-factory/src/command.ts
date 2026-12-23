@@ -6,7 +6,7 @@
  */
 import * as os from "node:os";
 import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
-import { INSTALL_TIMEOUT_MS, INSTALLERS, type Installer } from "./bd.ts";
+import { INSTALL_TIMEOUT_MS, INSTALLERS, installerLine, type Installer } from "./bd.ts";
 import { closest, completeArgs, errorText, overviewText, type ParsedCommand, parseCommand, type Topic, topicText, type Catalog } from "./cli.ts";
 import {
 	BUILTIN_PRESET_NAMES,
@@ -41,7 +41,7 @@ import {
 	briefValue,
 	changeText,
 	configText,
-	INSTALL_HINT,
+	installHint,
 	type OutputDetails,
 	NOTICE_BUDGET,
 	presetsText,
@@ -86,6 +86,7 @@ export function reportInput(factory: Factory): ReportInput {
 		project: { path: config.projectPath, level: config.project.level },
 		global: { path: config.globalPath, level: config.global.level },
 		health: bd.health,
+		tracker: bd.tracker,
 		version: bd.version,
 		beadsDir: bd.beadsDir,
 		lastError: bd.lastError,
@@ -132,6 +133,7 @@ export function panelData(factory: Factory): PanelData {
 		level: factory.level,
 		levelSource: settingSource(config, "level"),
 		health: bd.health,
+		tracker: bd.tracker,
 		...(bd.version ? { version: bd.version } : {}),
 		...(bd.beadsDir ? { beadsDir: shown(bd.beadsDir) } : {}),
 		...(bd.lastError ? { lastError: bd.lastError } : {}),
@@ -310,7 +312,7 @@ function runDetails(run: ScriptRun): OutputDetails {
 
 async function installersHere(factory: Factory): Promise<Installer[]> {
 	const found: Installer[] = [];
-	for (const installer of INSTALLERS) {
+	for (const installer of INSTALLERS[factory.bd.tracker]) {
 		try {
 			if ((await factory.exec(installer.command, installer.probe, { cwd: factory.cwd, timeout: 5000 })).code === 0) found.push(installer);
 		} catch {
@@ -322,11 +324,12 @@ async function installersHere(factory: Factory): Promise<Installer[]> {
 
 async function checkBinary(factory: Factory): Promise<Notice> {
 	await factory.redetect();
-	return factory.bd.health === "no-binary" ? note("factory: bd is still not on PATH.", "warning") : note(`factory: found bd${factory.bd.version ? ` v${factory.bd.version}` : ""}`);
+	const { tracker, version } = factory.bd;
+	return factory.bd.health === "no-binary" ? note(`factory: ${tracker} is still not on PATH.`, "warning") : note(`factory: found ${tracker}${version ? ` v${version}` : ""}`);
 }
 
 async function runInstaller(factory: Factory, installer: Installer): Promise<Notice> {
-	const display = [installer.command, ...installer.args].join(" ");
+	const display = installerLine(installer);
 	let failure: string | undefined;
 	try {
 		const result = await factory.exec(installer.command, installer.args, { cwd: factory.cwd, timeout: INSTALL_TIMEOUT_MS });
@@ -337,15 +340,16 @@ async function runInstaller(factory: Factory, installer: Installer): Promise<Not
 	}
 	await factory.redetect();
 	if (failure) return note(`factory: ${display} failed: ${failure}`, "error");
-	if (factory.bd.health === "no-binary") return note("factory: the install finished but omp still cannot find bd on PATH; restart omp or fix PATH, then check again.", "warning");
-	return note(`factory: installed bd${factory.bd.version ? ` v${factory.bd.version}` : ""}`);
+	const tracker = factory.bd.tracker;
+	if (factory.bd.health === "no-binary") return note(`factory: the install finished but omp still cannot find ${tracker} on PATH; restart omp or fix PATH, then check again.`, "warning");
+	return note(`factory: installed ${tracker}${factory.bd.version ? ` v${factory.bd.version}` : ""}`);
 }
 
 async function initDatabase(factory: Factory, stealth: boolean): Promise<Notice> {
 	const result = await factory.bd.init({ stealth });
-	if (!result.ok) return note(`factory: bd init failed: ${result.reason}`, "error");
+	if (!result.ok) return note(`factory: ${factory.bd.tracker} init failed: ${result.reason}`, "error");
 	await factory.redetect();
-	if (factory.setupRequired) return note(`factory: bd init finished, but no .beads/ was found from ${factory.cwd}.`, "error");
+	if (factory.setupRequired) return note(`factory: ${factory.bd.tracker} init finished, but no .beads/ was found from ${factory.cwd}.`, "error");
 	return note(`factory: initialized Beads${stealth ? " (stealth)" : ""} in ${factory.bd.beadsDir ?? factory.cwd}`);
 }
 
@@ -366,6 +370,7 @@ function finishSetup(factory: Factory, stealth: boolean, preset: string | undefi
 	factory.updateUi();
 	return note(
 		setupDoneText({
+			tracker: factory.bd.tracker,
 			version: factory.bd.version,
 			beadsDir: factory.bd.beadsDir,
 			level: factory.level,
@@ -434,9 +439,10 @@ function levelNeverChosen(factory: Factory): boolean {
 async function setupDialogs(ctx: ExtensionCommandContext, factory: Factory, stealth: boolean): Promise<void> {
 	while (factory.bd.health === "no-binary") {
 		const installers = await installersHere(factory);
-		const choice = await ctx.ui.select("Beads (bd) is not installed. Install it, then check again.", [
-			{ label: CHECK_AGAIN, description: "after installing: brew install beads, or npm install -g @beads/bd" },
-			...installers.map(i => ({ label: i.label, description: `global install: ${[i.command, ...i.args].join(" ")}` })),
+		const tracker = factory.bd.tracker;
+		const choice = await ctx.ui.select(`Beads (${tracker}) is not installed. Install it, then check again.`, [
+			{ label: CHECK_AGAIN, description: installHint(tracker) },
+			...installers.map(i => ({ label: i.label, description: `global install: ${installerLine(i)}` })),
 			{ label: CANCEL, description: "stop here; nothing is created" },
 		]);
 		if (choice === CHECK_AGAIN) {
@@ -446,8 +452,8 @@ async function setupDialogs(ctx: ExtensionCommandContext, factory: Factory, stea
 		}
 		const installer = installers.find(i => i.label === choice);
 		if (!installer) return say(ctx, SETUP_CANCELLED);
-		const display = [installer.command, ...installer.args].join(" ");
-		const go = await ctx.ui.select(`Run ${display} now? It installs bd globally and can take a few minutes.`, [{ label: "Install" }, { label: CANCEL }]);
+		const display = installerLine(installer);
+		const go = await ctx.ui.select(`Run ${display} now? It installs ${tracker} globally and can take a few minutes.`, [{ label: "Install" }, { label: CANCEL }]);
 		if (go !== "Install") continue;
 		say(ctx, `factory: running ${display}…`);
 		const outcome = await runInstaller(factory, installer);
@@ -457,7 +463,7 @@ async function setupDialogs(ctx: ExtensionCommandContext, factory: Factory, stea
 	if (factory.bd.health === "no-database") {
 		// One question with explicit answers: cancelling is never mistaken for "no".
 		const choice = await ctx.ui.select(`Initialize Beads in ${factory.cwd}?`, [
-			{ label: INIT, description: "runs bd init --skip-agents; .beads/ is tracked by git" },
+			{ label: INIT, description: `runs ${factory.bd.tracker === "br" ? "br init" : "bd init --skip-agents"}; .beads/ is tracked by git` },
 			{ label: INIT_STEALTH, description: "same, and keeps .beads/ out of git" },
 			{ label: CANCEL, description: "stop here; nothing is created" },
 		], { initialIndex: stealth ? 1 : 0 });
@@ -488,14 +494,14 @@ async function setupDialogs(ctx: ExtensionCommandContext, factory: Factory, stea
 async function setup(ctx: ExtensionCommandContext, factory: Factory, yes: boolean, stealth: boolean): Promise<void> {
 	await factory.redetect();
 	if (!factory.setupRequired) {
-		const summary = { version: factory.bd.version, beadsDir: factory.bd.beadsDir, level: factory.level, source: settingSource(factory.config, "level") };
+		const summary = { tracker: factory.bd.tracker, version: factory.bd.version, beadsDir: factory.bd.beadsDir, level: factory.level, source: settingSource(factory.config, "level") };
 		say(ctx, alreadySetUpText(summary, factory.bd.health === "error" ? (factory.bd.lastError ?? "unknown error") : undefined));
 		return;
 	}
 	if (!yes && ctx.mode === "tui") return openSetupPanel(ctx, factory);
 	if (!yes && ctx.hasUI) return setupDialogs(ctx, factory, stealth);
 	if (factory.bd.health === "no-binary") {
-		say(ctx, `factory: setup required: Beads (bd) is not installed. ${INSTALL_HINT}, then run /factory setup again.`, "error");
+		say(ctx, `factory: setup required: Beads (${factory.bd.tracker}) is not installed. ${installHint(factory.bd.tracker)}, then run /factory setup again.`, "error");
 		return;
 	}
 	if (!yes) {
@@ -639,7 +645,7 @@ async function dispatch(ctx: ExtensionCommandContext, factory: Factory, parsed: 
 			const on = parsed.on ?? !factory.config.effective.debug;
 			report(ctx, setSetting(factory, "debug", on, parsed.scope));
 			// Turning it on mid-problem shows the problem the status line has been summarising.
-			if (factory.config.effective.debug && factory.bd.health === "error") say(ctx, bdErrorNotice(factory.bd.lastError), "warning");
+			if (factory.config.effective.debug && factory.bd.health === "error") say(ctx, bdErrorNotice(factory.bd.lastError, factory.bd.tracker), "warning");
 			break;
 		}
 		case "error":

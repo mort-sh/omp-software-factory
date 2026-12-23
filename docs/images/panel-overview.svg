@@ -61,10 +61,10 @@
 <text x="144" y="166" textLength="50.4" fill="#e5e5e7" font-weight="700">strict</text>
 <text x="202.8" y="166" textLength="33.6" fill="#8f97a5">from</text>
 <text x="244.8" y="166" textLength="58.8" fill="#febc38">project</text>
-<text x="51.6" y="186" textLength="16.8" fill="#a2a8b4">bd</text>
+<text x="51.6" y="186" textLength="16.8" fill="#a2a8b4">br</text>
 <text x="127.2" y="186" textLength="8.4" fill="#89d281">✓</text>
 <text x="144" y="186" textLength="42" fill="#e5e5e7">ready</text>
-<text x="194.4" y="186" textLength="50.4" fill="#a2a8b4">v1.3.4</text>
+<text x="194.4" y="186" textLength="50.4" fill="#a2a8b4">v0.7.6</text>
 <text x="51.6" y="206" textLength="42" fill="#a2a8b4">beads</text>
 <text x="127.2" y="206" textLength="50.4" fill="#8f97a5">.beads</text>
 <text x="51.6" y="226" textLength="58.8" fill="#a2a8b4">claimed</text>
