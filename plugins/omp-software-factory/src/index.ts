@@ -1,5 +1,5 @@
 /**
- * omp-software-factory: make Beads (bd) the backbone of every omp session.
+ * omp-software-factory: make Beads (br, or bd) the backbone of every omp session.
  * This file only wires modules together: hooks.ts (events), gate.ts (edit gate), command.ts (/factory, over the
  * grammar in cli.ts), tools.ts (factory_* tools), ui.ts and panel.ts (what the UI says, pure) and render.tsx (pi-tui
  * widget, control panel, tool cards).

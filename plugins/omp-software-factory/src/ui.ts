@@ -5,7 +5,7 @@
  * measure (the terminal's cell width in a UI), and every row also has a plain-text form for RPC,
  * print mode and notifications.
  */
-import { type BdHealth, type Bead, isRecord, needsSetup } from "./bd.ts";
+import { type BdHealth, type Bead, isRecord, needsSetup, type Tracker } from "./bd.ts";
 import type { Level, Scope, SettingValue, Source } from "./config.ts";
 
 /** One styled run: `t` is the text, `s` space-separated theme style tokens. Structurally a pi-tui `TspSpan`. */
@@ -111,6 +111,7 @@ export function statusText(
 	readyCount: number,
 	glyphs: Glyphs = noGlyphs,
 	syncFailed = false,
+	tracker: Tracker = "br",
 ): string {
 	const tag = (key: string, text: string) => {
 		const glyph = glyphs(key);
@@ -118,8 +119,8 @@ export function statusText(
 	};
 	if (level === "off") return tag("status.disabled", "factory: off");
 	if (needsSetup(health)) return SETUP_STATUS;
-	if (health === "error") return tag("status.error", "factory: bd error");
-	if (health === "installing") return tag("status.running", "factory: installing bd…");
+	if (health === "error") return tag("status.error", `factory: ${tracker} error`);
+	if (health === "installing") return tag("status.running", `factory: installing ${tracker}…`);
 	if (syncFailed) return tag("status.warning", "factory: sync failed");
 	const parts = [tag("status.success", `factory: ${level}`)];
 	if (claimed.length > 0) parts.push(tag("status.running", claimSummary(claimed)));
@@ -260,6 +261,7 @@ export interface ReportInput {
 	project: { path: string; level?: Level };
 	global: { path: string; level?: Level };
 	health: BdHealth;
+	tracker: Tracker;
 	version?: string;
 	beadsDir?: string;
 	lastError?: string;
@@ -279,7 +281,7 @@ export function statusReport(input: ReportInput): string {
 		`factory: level ${input.level} (from ${input.source})`,
 		`  project  ${input.project.level ?? "inherits global"} · ${input.project.path}`,
 		`  global   ${input.global.level ?? "inherits default"} · ${input.global.path}`,
-		`  bd       ${bd}`,
+		`  ${input.tracker}       ${bd}`,
 	];
 	if (input.health === "ready") {
 		const claimed = input.claimed.length > 0 ? `claimed ${input.claimed.join(", ")}` : "none claimed";
@@ -293,12 +295,19 @@ export function statusReport(input: ReportInput): string {
 // /factory output: cards in the TUI transcript, the same rows as plain text elsewhere
 // ---------------------------------------------------------------------------
 
-export const INSTALL_HINT = "Install Beads with `brew install beads` or `npm install -g @beads/bd`";
-export const INSTALL_OFFER = "factory: this project uses Beads but bd is not installed. Run /factory setup to install it; nothing installs until you confirm.";
+export function installHint(tracker: Tracker): string {
+	return tracker === "br"
+		? "Install br with `brew install dicklesworthstone/tap/br` or the script at github.com/Dicklesworthstone/beads_rust"
+		: "Install Beads with `brew install beads` or `npm install -g @beads/bd`";
+}
 
-/** The bd-error popup. Only with `debug` on; otherwise the status line's `bd error` carries it. */
-export function bdErrorNotice(lastError: string | undefined): string {
-	return `factory: bd is not responding (${lastError ?? "unknown error"}); enforcement is paused.`;
+export function installOffer(tracker: Tracker): string {
+	return `factory: this project uses Beads but ${tracker} is not installed. Run /factory setup to install it; nothing installs until you confirm.`;
+}
+
+/** The tracker-error popup. Only with `debug` on; otherwise the status line's error carries it. */
+export function bdErrorNotice(lastError: string | undefined, tracker: Tracker = "br"): string {
+	return `factory: ${tracker} is not responding (${lastError ?? "unknown error"}); enforcement is paused.`;
 }
 
 /** A setting's value as the user would type it. */
@@ -587,6 +596,7 @@ export function helpCard(title: string, text: string): OutputCard {
 }
 
 export interface SetupReport {
+	tracker: Tracker;
 	version?: string;
 	beadsDir?: string;
 	stealth: boolean;
@@ -600,7 +610,7 @@ export interface SetupReport {
 
 export function setupDoneText(r: SetupReport): string {
 	return [
-		`factory: setup complete · bd${r.version ? ` v${r.version}` : ""} · ${r.beadsDir ?? ".beads"}${r.stealth ? " (stealth)" : ""}`,
+		`factory: setup complete · ${r.tracker}${r.version ? ` v${r.version}` : ""} · ${r.beadsDir ?? ".beads"}${r.stealth ? " (stealth)" : ""}`,
 		`  level ${r.level} (from ${r.source})${r.kept ? ", left as is" : ""}${r.preset ? ` · preset ${r.preset}` : ""}`,
 		"  Next: ask the agent for work; it files and claims beads itself. /factory status shows the queue, /factory the panel.",
 	].join("\n");
@@ -610,8 +620,8 @@ export const SETUP_CANCELLED = "factory: setup cancelled; nothing was created. R
 
 export function alreadySetUpText(r: Omit<SetupReport, "stealth" | "preset">, problem: string | undefined): string {
 	return [
-		`factory: this project is already set up · bd${r.version ? ` v${r.version}` : ""} · ${r.beadsDir ?? ".beads"} · level ${r.level} (from ${r.source})`,
-		problem ? `  but bd is not responding: ${problem}. /factory status re-checks.` : "  Nothing to do. Change the level with /factory <off|nudge|strict> or /factory preset <name>.",
+		`factory: this project is already set up · ${r.tracker}${r.version ? ` v${r.version}` : ""} · ${r.beadsDir ?? ".beads"} · level ${r.level} (from ${r.source})`,
+		problem ? `  but ${r.tracker} is not responding: ${problem}. /factory status re-checks.` : "  Nothing to do. Change the level with /factory <off|nudge|strict> or /factory preset <name>.",
 	].join("\n");
 }
 

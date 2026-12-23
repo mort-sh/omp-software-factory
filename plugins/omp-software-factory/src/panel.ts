@@ -5,7 +5,7 @@
  * render.tsx wires these to signals and pi-tui nodes; what an action does to the project lives behind
  * {@link PanelActions} (command.ts).
  */
-import { type BdHealth, installCommand } from "./bd.ts";
+import { type BdHealth, installCommand, type Tracker } from "./bd.ts";
 import type { Level, Scope, Setting, SettingKey, SettingValue, Source } from "./config.ts";
 import {
 	codePoints,
@@ -81,6 +81,7 @@ export interface PanelData {
 	level: Level;
 	levelSource: Source;
 	health: BdHealth;
+	tracker: Tracker;
 	version?: string;
 	beadsDir?: string;
 	lastError?: string;
@@ -261,7 +262,7 @@ export function overviewView(data: PanelData, scope: Scope, glyphs: Glyphs = noG
 	const bd: Span[] = (() => {
 		if (ready) return [...toneMark(glyphs, "success"), { t: "ready" }, ...(data.version ? [{ t: ` v${data.version}`, s: "muted" }] : [])];
 		if (data.health === "error") return [...toneMark(glyphs, "error"), { t: "not responding", s: "error" }, ...(data.lastError ? [{ t: `${dot}${data.lastError}`, s: "muted" }] : [])];
-		if (data.health === "installing") return [...toneMark(glyphs, "running"), { t: "installing bd…", s: "warning" }];
+		if (data.health === "installing") return [...toneMark(glyphs, "running"), { t: `installing ${data.tracker}…`, s: "warning" }];
 		return [...toneMark(glyphs, "warning"), { t: SETUP_REQUIRED, s: "warning" }, { t: `${dot}${SETUP_HINT}`, s: "muted" }];
 	})();
 	const checks = data.scripts.filter(s => s.check).length;
@@ -283,7 +284,7 @@ export function overviewView(data: PanelData, scope: Scope, glyphs: Glyphs = noG
 		head: [layerLine(scope, glyphs), blank],
 		body: [
 			line(fact("level", [...levelMark, { t: data.level, s: "strong" }, { t: " from ", s: "dim" }, { t: data.levelSource, s: layerStyle(data.levelSource) }], true, glyphs, measure)),
-			line(fact("bd", bd, false, glyphs, measure)),
+			line(fact(data.tracker, bd, false, glyphs, measure)),
 			...(data.beadsDir ? [line(fact("beads", [{ t: data.beadsDir, s: "dim" }], false, glyphs, measure))] : []),
 			line(fact("claimed", data.claimed.length > 0 ? [...toneMark(glyphs, "running"), { t: data.claimed.join(", "), s: "accent" }] : [{ t: "none", s: "dim" }], false, glyphs, measure)),
 			line(fact("queue", queue, false, glyphs, measure)),
@@ -800,7 +801,7 @@ export interface SetupState {
 	options: readonly string[];
 	selected: number;
 	stealth: boolean;
-	/** A process is running (label), e.g. `running bd init`. */
+	/** A process is running (label), e.g. `initializing Beads`. */
 	busy?: string;
 	/** The last failure, shown in place with what to do next. */
 	error?: string;
@@ -849,10 +850,11 @@ const LEVEL_HELP: Readonly<Record<string, string>> = {
 export function setupView(state: SetupState, data: PanelData, spinner: string, glyphs: Glyphs = noGlyphs, measure: Measure = codePoints): PanelView {
 	const order: SetupStep[] = ["binary", "database", "level"];
 	const at = order.indexOf(state.step);
-	const titles: Record<string, string> = { binary: "bd installed", database: "Beads database", level: "level or preset" };
+	const tracker = data.tracker;
+	const titles: Record<string, string> = { binary: `${tracker} installed`, database: "Beads database", level: "level or preset" };
 	const facts: Record<string, string> = {
-		binary: state.step === "binary" ? "not found on PATH" : `bd${data.version ? ` v${data.version}` : ""}`,
-		database: at > 1 || state.step === "done" ? `${data.beadsDir ?? ".beads"}${state.stealth ? " (stealth)" : ""}` : at === 1 ? `none in ${data.cwd}` : "waits for bd",
+		binary: state.step === "binary" ? "not found on PATH" : `${tracker}${data.version ? ` v${data.version}` : ""}`,
+		database: at > 1 || state.step === "done" ? `${data.beadsDir ?? ".beads"}${state.stealth ? " (stealth)" : ""}` : at === 1 ? `none in ${data.cwd}` : `waits for ${tracker}`,
 		level: state.step === "done" ? `${data.level} from ${data.levelSource}` : `${data.level} now`,
 	};
 	const titleWidth = Math.max(...order.map(s => measure(titles[s] ?? "")));
@@ -867,10 +869,13 @@ export function setupView(state: SetupState, data: PanelData, spinner: string, g
 			{ t: facts[step] ?? "", s: "dim" },
 		]);
 	});
-	const installable = state.options.some(o => o.startsWith("Install with"));
+	const installable = state.options.some(o => o.startsWith("Install "));
+	const manual = tracker === "br"
+		? "brew install dicklesworthstone/tap/br, or the script at github.com/Dicklesworthstone/beads_rust"
+		: "brew install beads, or npm install -g @beads/bd";
 	const explain: Record<SetupStep, string> = {
-		binary: `Beads (bd) is not installed. Install it in a terminal (brew install beads, or npm install -g @beads/bd) and check again${installable ? ", or pick an installer found on this machine. Each one installs bd globally and runs only after you confirm" : ""}.`,
-		database: `This project has no Beads database. Setup runs bd init --skip-agents in ${data.cwd}. Stealth mode keeps .beads/ out of git.`,
+		binary: `Beads (${tracker}) is not installed. Install it in a terminal (${manual}) and check again${installable ? `, or pick an installer found on this machine. Each one installs ${tracker} globally and runs only after you confirm` : ""}.`,
+		database: `This project has no Beads database. Setup runs ${tracker === "br" ? "br init" : "bd init --skip-agents"} in ${data.cwd}. Stealth mode keeps .beads/ out of git.`,
 		level:
 			data.levelSource === "default"
 				? "The factory is off until you pick a level. How strict should the factory be in this project? The choice is written to the project layer."

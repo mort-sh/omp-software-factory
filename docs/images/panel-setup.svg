@@ -36,10 +36,10 @@
 <text x="253.2" y="66" textLength="436.8" fill="#8f97a5">───────────────────────────────────────────────────╮</text>
 <text x="34.8" y="86" textLength="8.4" fill="#89d281">✓</text>
 <text x="60" y="86" textLength="8.4" fill="#8f97a5">1</text>
-<text x="85.2" y="86" textLength="16.8" fill="#e5e5e7">bd</text>
+<text x="85.2" y="86" textLength="16.8" fill="#e5e5e7">br</text>
 <text x="110.4" y="86" textLength="75.6" fill="#e5e5e7">installed</text>
-<text x="228" y="86" textLength="16.8" fill="#8f97a5">bd</text>
-<text x="253.2" y="86" textLength="50.4" fill="#8f97a5">v1.3.4</text>
+<text x="228" y="86" textLength="16.8" fill="#8f97a5">br</text>
+<text x="253.2" y="86" textLength="50.4" fill="#8f97a5">v0.7.6</text>
 <text x="34.8" y="106" textLength="8.4" fill="#e1d22a">▲</text>
 <text x="60" y="106" textLength="8.4" fill="#8f97a5">2</text>
 <text x="85.2" y="106" textLength="42" fill="#e5e5e7" font-weight="700">Beads</text>
@@ -62,18 +62,17 @@
 <text x="253.2" y="166" textLength="75.6" fill="#a2a8b4">database.</text>
 <text x="337.2" y="166" textLength="42" fill="#a2a8b4">Setup</text>
 <text x="387.6" y="166" textLength="33.6" fill="#a2a8b4">runs</text>
-<text x="429.6" y="166" textLength="16.8" fill="#a2a8b4">bd</text>
+<text x="429.6" y="166" textLength="16.8" fill="#a2a8b4">br</text>
 <text x="454.8" y="166" textLength="33.6" fill="#a2a8b4">init</text>
-<text x="496.8" y="166" textLength="109.2" fill="#a2a8b4">--skip-agents</text>
-<text x="614.4" y="166" textLength="16.8" fill="#a2a8b4">in</text>
-<text x="34.8" y="186" textLength="100.8" fill="#a2a8b4">~/code/acme.</text>
-<text x="144" y="186" textLength="58.8" fill="#a2a8b4">Stealth</text>
-<text x="211.2" y="186" textLength="33.6" fill="#a2a8b4">mode</text>
-<text x="253.2" y="186" textLength="42" fill="#a2a8b4">keeps</text>
-<text x="303.6" y="186" textLength="58.8" fill="#a2a8b4">.beads/</text>
-<text x="370.8" y="186" textLength="25.2" fill="#a2a8b4">out</text>
-<text x="404.4" y="186" textLength="16.8" fill="#a2a8b4">of</text>
-<text x="429.6" y="186" textLength="33.6" fill="#a2a8b4">git.</text>
+<text x="496.8" y="166" textLength="16.8" fill="#a2a8b4">in</text>
+<text x="522" y="166" textLength="100.8" fill="#a2a8b4">~/code/acme.</text>
+<text x="34.8" y="186" textLength="58.8" fill="#a2a8b4">Stealth</text>
+<text x="102" y="186" textLength="33.6" fill="#a2a8b4">mode</text>
+<text x="144" y="186" textLength="42" fill="#a2a8b4">keeps</text>
+<text x="194.4" y="186" textLength="58.8" fill="#a2a8b4">.beads/</text>
+<text x="261.6" y="186" textLength="25.2" fill="#a2a8b4">out</text>
+<text x="295.2" y="186" textLength="16.8" fill="#a2a8b4">of</text>
+<text x="320.4" y="186" textLength="33.6" fill="#a2a8b4">git.</text>
 <text x="34.8" y="226" textLength="8.4" fill="#febc38" font-weight="700">❯</text>
 <text x="51.6" y="226" textLength="84" fill="#febc38" font-weight="700">Initialize</text>
 <text x="144" y="226" textLength="42" fill="#febc38" font-weight="700">Beads</text>

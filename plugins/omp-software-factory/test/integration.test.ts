@@ -17,10 +17,10 @@ describe.skipIf(!hasBd)("real bd: a checked-in .beads/ whose database is missing
 			const dir = tempDir("osf-boot-");
 			try {
 				const env = { BEADS_DIR: path.join(dir, ".beads"), BEADS_ACTOR: "factory-test", BD_NON_INTERACTIVE: "1" };
-				expect((await new BdAdapter(spawnExec(env), dir, { env, timeoutMs: 20_000 }).init({ stealth: true })).ok).toBe(true);
+				expect((await new BdAdapter(spawnExec(env), dir, { env, timeoutMs: 20_000, tracker: "bd" }).init({ stealth: true })).ok).toBe(true);
 				// What a fresh clone has: the tracked .beads/ files, not the gitignored database.
 				fs.rmSync(path.join(dir, ".beads", "embeddeddolt"), { recursive: true, force: true });
-				const bd = new BdAdapter(spawnExec(env), dir, { env, timeoutMs: 20_000 });
+				const bd = new BdAdapter(spawnExec(env), dir, { env, timeoutMs: 20_000, tracker: "bd" });
 				expect(await bd.detect()).toBe("ready");
 				expect(bd.takeRepair()).toStartWith("the Beads database was missing, so factory ran bd bootstrap");
 			} finally {
@@ -39,7 +39,7 @@ describe.skipIf(!hasBd)("real bd", () => {
 	beforeAll(async () => {
 		dir = tempDir("osf-int-");
 		env = { BEADS_DIR: path.join(dir, ".beads"), BEADS_ACTOR: "factory-test", BD_NON_INTERACTIVE: "1" };
-		bd = new BdAdapter(spawnExec(env), dir, { env, timeoutMs: 20_000 });
+		bd = new BdAdapter(spawnExec(env), dir, { env, timeoutMs: 20_000, tracker: "bd" });
 		expect(await bd.detect()).toBe("no-database");
 		expect((await bd.init({ stealth: true })).ok).toBe(true);
 		expect(await bd.detect()).toBe("ready");
@@ -63,7 +63,7 @@ describe.skipIf(!hasBd)("real bd", () => {
 		expect(snap.inProgress.map(x => x.id)).toEqual([a.data.id]);
 		expect(snap.ready).toEqual([]);
 
-		const other = new BdAdapter(spawnExec({ ...env, BEADS_ACTOR: "someone-else" }), dir, { env, timeoutMs: 20_000 });
+		const other = new BdAdapter(spawnExec({ ...env, BEADS_ACTOR: "someone-else" }), dir, { env, timeoutMs: 20_000, tracker: "bd" });
 		const stolen = await other.claim(a.data.id);
 		expect(stolen.ok).toBe(false);
 		if (!stolen.ok) expect(stolen.reason).toContain("already claimed");
@@ -77,7 +77,7 @@ describe.skipIf(!hasBd)("real bd", () => {
 
 	test("factory tools and bash reconciliation against real output", async () => {
 		resetRegistryForTests();
-		const factory = new Factory({ agentDir: path.join(dir, "agent"), cwd: dir, exec: spawnExec(env), bd: { env, timeoutMs: 20_000 } });
+		const factory = new Factory({ agentDir: path.join(dir, "agent"), cwd: dir, exec: spawnExec(env), bd: { env, timeoutMs: 20_000, tracker: "bd" } });
 		expect(await factory.bd.detect()).toBe("ready");
 
 		const claim = await factoryClaim(factory);

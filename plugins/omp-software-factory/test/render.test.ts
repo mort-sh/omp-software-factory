@@ -139,7 +139,7 @@ async function project(options: { beads?: boolean; installed?: boolean; config?:
 		fs.writeFileSync(projectConfigPath(dir), JSON.stringify(options.config));
 	}
 	const state = { installed: options.installed !== false, calls: [] as string[] };
-	const factory = new Factory({ agentDir: path.join(dir, "agent"), cwd: dir, exec: fakeExec(state) });
+	const factory = new Factory({ agentDir: path.join(dir, "agent"), cwd: dir, exec: fakeExec(state), bd: { tracker: "bd" } });
 	await factory.bd.detect();
 	factory.detected = true;
 	return { dir, factory, state, readProject: () => JSON.parse(fs.readFileSync(projectConfigPath(dir), "utf8")) };
@@ -570,7 +570,7 @@ describe("panel", () => {
 		const view = open(factory, { setup: true, actions: slow });
 		view.term.press("down");
 		view.term.press("enter"); // stealth
-		expect(view.screen()).toContain("running bd init; this cannot be interrupted");
+		expect(view.screen()).toContain("initializing Beads; this cannot be interrupted");
 		view.term.press("escape");
 		view.term.press("ctrl+c");
 		expect(view.closed()).toBe(0);

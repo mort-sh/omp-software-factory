@@ -12,7 +12,7 @@ beforeEach(() => {
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 const adapter = (mode = "ok", timeoutMs = 3000, bin = FAKE_BD) =>
-	new BdAdapter(spawnExec({ FAKE_BD_MODE: mode, FAKE_BD_DIR: dir }), dir, { bin, timeoutMs, env: {} });
+	new BdAdapter(spawnExec({ FAKE_BD_MODE: mode, FAKE_BD_DIR: dir }), dir, { bin, timeoutMs, env: {}, tracker: "bd" });
 
 describe("parsing", () => {
 	test("parseJson tolerates leading warnings and trailing noise", () => {
@@ -51,7 +51,7 @@ describe("detect", () => {
 			seen.push(options?.timeout ?? -1);
 			return { stdout: args[0] === "version" ? '{"version":"1.0.0"}' : "[]", stderr: "", code: 0 };
 		};
-		const bd = new BdAdapter(exec, dir, { env: {} });
+		const bd = new BdAdapter(exec, dir, { env: {}, tracker: "bd" });
 		expect(await bd.detect()).toBe("ready");
 		expect(seen.every(timeout => timeout === 15_000)).toBe(true);
 	});
@@ -92,7 +92,7 @@ describe("detect", () => {
 
 describe("a checked-in .beads/ without its database (fresh clone)", () => {
 	const logged = (log: string) => fs.readFileSync(log, "utf8").trim().split("\n");
-	const nodb = (log: string) => new BdAdapter(spawnExec({ FAKE_BD_MODE: "nodb", FAKE_BD_DIR: dir, FAKE_BD_LOG: log }), dir, { bin: FAKE_BD, env: {} });
+	const nodb = (log: string) => new BdAdapter(spawnExec({ FAKE_BD_MODE: "nodb", FAKE_BD_DIR: dir, FAKE_BD_LOG: log }), dir, { bin: FAKE_BD, env: {}, tracker: "bd" });
 
 	test("is restored with bd bootstrap and reported once", async () => {
 		writeJson(dir, "ready.json", [bead("fk-1")]);
@@ -119,7 +119,7 @@ describe("a checked-in .beads/ without its database (fresh clone)", () => {
 	test("a fresh database gets the issue prefix the project declares", async () => {
 		fs.writeFileSync(path.join(dir, ".beads", "config.yaml"), '# issue-prefix: ""\nissue-prefix: "my-proj"  # kept\n');
 		const log = path.join(dir, "log");
-		const bd = new BdAdapter(spawnExec({ FAKE_BD_MODE: "nodb", FAKE_BD_DIR: dir, FAKE_BD_LOG: log }), dir, { bin: FAKE_BD, env: { BEADS_DIR: path.join(dir, ".beads") } });
+		const bd = new BdAdapter(spawnExec({ FAKE_BD_MODE: "nodb", FAKE_BD_DIR: dir, FAKE_BD_LOG: log }), dir, { bin: FAKE_BD, env: { BEADS_DIR: path.join(dir, ".beads") }, tracker: "bd" });
 		expect(await bd.detect()).toBe("ready");
 		expect(logged(log)).toContain("rename-prefix my-proj");
 		expect(bd.takeRepair()).toEndWith("Issue prefix: my-proj.");
@@ -153,7 +153,7 @@ describe("a checked-in .beads/ without its database (fresh clone)", () => {
 	});
 	test("a failed bootstrap is retried once the wait is over, and bd's raw error is never shown", async () => {
 		fs.writeFileSync(path.join(dir, "bootstrap_error"), "");
-		const bd = new BdAdapter(spawnExec({ FAKE_BD_MODE: "nodb", FAKE_BD_DIR: dir }), dir, { bin: FAKE_BD, env: {}, repairRetryMs: 0 });
+		const bd = new BdAdapter(spawnExec({ FAKE_BD_MODE: "nodb", FAKE_BD_DIR: dir }), dir, { bin: FAKE_BD, env: {}, tracker: "bd", repairRetryMs: 0 });
 		expect(await bd.detect()).toBe("error");
 		expect(bd.lastError).not.toContain("no beads database found");
 		fs.rmSync(path.join(dir, "bootstrap_error"));
@@ -161,7 +161,7 @@ describe("a checked-in .beads/ without its database (fresh clone)", () => {
 	});
 	test("other bd failures never trigger bootstrap", async () => {
 		const log = path.join(dir, "log");
-		const bd = new BdAdapter(spawnExec({ FAKE_BD_MODE: "fail", FAKE_BD_DIR: dir, FAKE_BD_LOG: log }), dir, { bin: FAKE_BD, env: {} });
+		const bd = new BdAdapter(spawnExec({ FAKE_BD_MODE: "fail", FAKE_BD_DIR: dir, FAKE_BD_LOG: log }), dir, { bin: FAKE_BD, env: {}, tracker: "bd" });
 		expect(await bd.detect()).toBe("error");
 		expect(logged(log).some(l => l.startsWith("bootstrap"))).toBe(false);
 	});
@@ -192,7 +192,7 @@ describe("installing bd", () => {
 
 	test("uses the first installer present, then comes up ready", async () => {
 		const { exec, calls } = machine({ npm: 0, go: 0 });
-		const bd = new BdAdapter(exec, dir, { env: {} });
+		const bd = new BdAdapter(exec, dir, { env: {}, tracker: "bd" });
 		expect(await bd.detect()).toBe("no-binary");
 		const install = bd.install();
 		expect(bd.health).toBe("installing");
@@ -205,16 +205,16 @@ describe("installing bd", () => {
 	});
 	test("falls through failing installers and reports each", async () => {
 		const { exec } = machine({ brew: 1, npm: 0 });
-		const bd = new BdAdapter(exec, dir, { env: {} });
+		const bd = new BdAdapter(exec, dir, { env: {}, tracker: "bd" });
 		expect(await bd.install()).toEqual({ ok: true, data: "Install with npm" });
-		const none = new BdAdapter(machine({ brew: 1 }).exec, dir, { env: {} });
+		const none = new BdAdapter(machine({ brew: 1 }).exec, dir, { env: {}, tracker: "bd" });
 		expect(await none.install()).toEqual({ ok: false, reason: "brew: Error: brew install failed" });
 		expect(none.health).toBe("no-binary");
-		expect(await new BdAdapter(machine({}).exec, dir, { env: {} }).install()).toEqual({ ok: false, reason: "no installer found (Homebrew, npm or Go)" });
+		expect(await new BdAdapter(machine({}).exec, dir, { env: {}, tracker: "bd" }).install()).toEqual({ ok: false, reason: "no installer found (Homebrew, npm or Go)" });
 	});
 	test("finds Go by `go version`, since `go --version` exits 2", async () => {
 		const { exec, calls } = machine({ go: 0 });
-		const bd = new BdAdapter(exec, dir, { env: {} });
+		const bd = new BdAdapter(exec, dir, { env: {}, tracker: "bd" });
 		expect(await bd.install()).toEqual({ ok: true, data: "Install with Go" });
 		expect(calls).toContain("go version");
 		expect(calls).not.toContain("go --version");
@@ -229,7 +229,7 @@ describe("installing bd", () => {
 			if (command !== local) throw new Error("ENOENT");
 			return { stdout: args[0] === "version" ? '{"version":"1.3.4"}' : "[]", stderr: "", code: 0 };
 		};
-		const bd = new BdAdapter(exec, dir, { env: { HOME: home } });
+		const bd = new BdAdapter(exec, dir, { env: { HOME: home }, tracker: "bd" });
 		expect(await bd.detect()).toBe("ready");
 		expect(bd.bin).toBe(local);
 	});
@@ -240,7 +240,7 @@ describe("refresh", () => {
 		writeJson(dir, "ready.json", [bead("fk-1")]);
 		let mode = "ok";
 		const exec = spawnExec({ FAKE_BD_DIR: dir });
-		const bd = new BdAdapter((c, a, o) => spawnExec({ FAKE_BD_DIR: dir, FAKE_BD_MODE: mode })(c, a, o), dir, { bin: FAKE_BD, env: {} });
+		const bd = new BdAdapter((c, a, o) => spawnExec({ FAKE_BD_DIR: dir, FAKE_BD_MODE: mode })(c, a, o), dir, { bin: FAKE_BD, env: {}, tracker: "bd" });
 		void exec;
 		expect(await bd.detect()).toBe("ready");
 		mode = "garbage";
@@ -254,7 +254,7 @@ describe("refresh", () => {
 	});
 	test("concurrent refreshes share one run", async () => {
 		const log = path.join(dir, "log");
-		const bd = new BdAdapter(spawnExec({ FAKE_BD_DIR: dir, FAKE_BD_LOG: log }), dir, { bin: FAKE_BD, env: {} });
+		const bd = new BdAdapter(spawnExec({ FAKE_BD_DIR: dir, FAKE_BD_LOG: log }), dir, { bin: FAKE_BD, env: {}, tracker: "bd" });
 		await Promise.all([bd.refresh(), bd.refresh(), bd.refresh()]);
 		expect(fs.readFileSync(log, "utf8").trim().split("\n")).toHaveLength(3);
 	});
@@ -272,7 +272,7 @@ describe("mutations", () => {
 	});
 	test("close, create with deps, unknown command", async () => {
 		const log = path.join(dir, "log");
-		const bd = new BdAdapter(spawnExec({ FAKE_BD_DIR: dir, FAKE_BD_LOG: log }), dir, { bin: FAKE_BD, env: {} });
+		const bd = new BdAdapter(spawnExec({ FAKE_BD_DIR: dir, FAKE_BD_LOG: log }), dir, { bin: FAKE_BD, env: {}, tracker: "bd" });
 		expect(await bd.close("fk-1", "all done")).toMatchObject({ ok: true, data: { id: "fk-1", status: "closed" } });
 		expect(await bd.create({ title: "New", type: "bug", priority: 0, deps: ["discovered-from:fk-1"] })).toMatchObject({ ok: true });
 		const lines = fs.readFileSync(log, "utf8").trim().split("\n");
@@ -298,11 +298,11 @@ describe("a busy workspace right after bd init", () => {
 		};
 	};
 	test("is waited out (bounded) instead of reported as an error", async () => {
-		const bd = new BdAdapter(busyBd(2), dir, { env: {}, busyRetryMs: [0, 0, 0] });
+		const bd = new BdAdapter(busyBd(2), dir, { env: {}, tracker: "bd", busyRetryMs: [0, 0, 0] });
 		expect(await bd.detect()).toBe("ready");
 	});
 	test("still busy after the retries: one short line, no lock details", async () => {
-		const bd = new BdAdapter(busyBd(100), dir, { env: {}, busyRetryMs: [0, 0] });
+		const bd = new BdAdapter(busyBd(100), dir, { env: {}, tracker: "bd", busyRetryMs: [0, 0] });
 		expect(await bd.detect()).toBe("error");
 		expect(bd.lastError).toBe("bd is busy (bd init or maintenance still running); try again in a moment");
 	});

@@ -80,7 +80,7 @@ export function registerHooks(pi: ExtensionAPI, factory: Factory): void {
 				if (!factory.isSubagent && once(`config:${error}`)) ctx.ui.notify(`factory: ${error}`, "warning");
 			}
 			const keyBefore = factory.projectKey;
-			if (fresh || factory.bd.health !== "ready") await factory.bd.detect();
+			if (fresh || factory.bd.health !== "ready" || factory.bd.trackerChanged) await factory.bd.detect();
 			else await factory.bd.refresh();
 			factory.detected = true;
 			// Claims depend on projectKey, which detect() may have just resolved.
@@ -90,11 +90,12 @@ export function registerHooks(pi: ExtensionAPI, factory: Factory): void {
 			factory.updateUi();
 			factory.announceRepair();
 			factory.offerInstall();
+			factory.announceMismatch();
 			if (fresh) factory.sync.start();
 
-			// The status line always says `bd error`; the popup is for /factory debug.
-			if (factory.config.effective.debug && factory.bd.health === "error" && factory.level !== "off" && !factory.isSubagent && once(`error:${factory.cwd}`)) {
-				ctx.ui.notify(bdErrorNotice(factory.bd.lastError), "warning");
+			// The status line always says `<tracker> error`; the popup is for /factory debug.
+			if (factory.config.effective.debug && factory.bd.health === "error" && !factory.bd.mismatch && factory.level !== "off" && !factory.isSubagent && once(`error:${factory.cwd}`)) {
+				ctx.ui.notify(bdErrorNotice(factory.bd.lastError, factory.bd.tracker), "warning");
 			}
 			if (!factory.intervalStarted) {
 				factory.intervalStarted = true;
@@ -160,7 +161,7 @@ export function registerHooks(pi: ExtensionAPI, factory: Factory): void {
 			if (factory.bd.health !== "ready") return;
 
 			const parts: string[] = [];
-			const protocol = staticProtocol(factory.level, factory.isSubagent, factory.checks);
+			const protocol = staticProtocol(factory.level, factory.isSubagent, factory.checks, factory.bd.tracker);
 			const protocolKey = hashText(protocol);
 			if (protocolKey !== factory.protocolKey) parts.push(protocol);
 			const block = stateBlock(factory.bd.snapshot, factory.claimedIds, factory.config.effective.inject.readyLimit);
@@ -188,6 +189,7 @@ export function registerHooks(pi: ExtensionAPI, factory: Factory): void {
 		try {
 			if (factory.level === "off" || factory.bd.health !== "ready") return;
 			const decision = decide({
+				tracker: factory.bd.tracker,
 				level: factory.level,
 				health: factory.bd.health,
 				toolName: event.toolName,
@@ -244,7 +246,7 @@ export function registerHooks(pi: ExtensionAPI, factory: Factory): void {
 			await factory.refresh();
 			if (!factory.active || factory.claimed.size === 0) return;
 			factory.stopNags++;
-			return { continue: true, additionalContext: stopText(factory.claimedIds) };
+			return { continue: true, additionalContext: stopText(factory.claimedIds, factory.bd.tracker) };
 		} catch (error) {
 			log("session_stop", error);
 			return;
