@@ -628,12 +628,12 @@ export function panelNode(actions: PanelActions, options: PanelOptions, close: (
 		switch (step()) {
 			case "binary":
 				if (option === CHECK_AGAIN) {
-					void attemptAsync("checking for bd", async () => {
+					void attemptAsync("checking again", async () => {
 						const outcome = await actions.checkBinary();
 						if (outcome.tone === "error" || outcome.tone === "warning") setupError.set(outcome.text);
 					});
 				} else {
-					ask(`Run ${installCommand(option) ?? option}? It installs bd globally and can take a few minutes.`, async () => {
+					ask(`Run ${installCommand(option) ?? option}? It installs globally and can take a few minutes.`, async () => {
 						let outcome: Notice = { text: "", tone: "info" };
 						await attemptAsync(`${option.toLowerCase()}`, async () => {
 							outcome = await actions.install(option);
@@ -646,7 +646,7 @@ export function panelNode(actions: PanelActions, options: PanelOptions, close: (
 			case "database":
 				stealth.set(option === INIT_STEALTH);
 				if (option === INIT || option === INIT_STEALTH) {
-					void attemptAsync("running bd init", async () => {
+					void attemptAsync("initializing Beads", async () => {
 						const outcome = await actions.initDatabase(stealth());
 						if (outcome.tone === "error") setupError.set(outcome.text);
 					});

@@ -85,7 +85,7 @@ function make(options: { config?: Record<string, unknown>; subagent?: boolean; s
 	fs.mkdirSync(path.join(dir, ".omp"), { recursive: true });
 	fs.writeFileSync(path.join(dir, ".omp", "software-factory.json"), JSON.stringify({ level: "nudge", ...options.config }));
 	const notes: string[] = [];
-	const factory = new Factory({ agentDir: path.join(dir, "agent"), cwd: dir, exec, now: () => NOW, sync: { startDelayMs: 0, debounceMs: 5, ...options.sync } });
+	const factory = new Factory({ agentDir: path.join(dir, "agent"), cwd: dir, exec, bd: { tracker: "bd" }, now: () => NOW, sync: { startDelayMs: 0, debounceMs: 5, ...options.sync } });
 	factory.bd.health = "ready";
 	factory.bd.beadsDir = beadsDir;
 	factory.isSubagent = options.subagent === true;

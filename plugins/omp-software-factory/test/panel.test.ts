@@ -206,6 +206,7 @@ describe("setup", () => {
 		level: "off",
 		levelSource: "default",
 		health: "ready",
+		tracker: "bd",
 		claimed: [],
 		readyCount: 0,
 		blockedCount: 0,

@@ -48,17 +48,17 @@ describe("statusText", () => {
 			expect(statusText("strict", health, [], 0, u)).toBe("run /factory setup for beads software-factory");
 			expect(statusText("off", health, [], 0)).toBe("factory: off");
 		}
-		expect(statusText("strict", "error", [], 0)).toBe("factory: bd error");
+		expect(statusText("strict", "error", [], 0, undefined, false, "bd")).toBe("factory: bd error");
 		expect(statusText("nudge", "ready", ["a-1"], 3, undefined, true)).toBe("factory: sync failed");
 		// bd's own problem outranks a failed sync.
-		expect(statusText("nudge", "error", [], 0, undefined, true)).toBe("factory: bd error");
+		expect(statusText("nudge", "error", [], 0, undefined, true, "bd")).toBe("factory: bd error");
 		expect(statusText("off", "ready", [], 0, undefined, true)).toBe("factory: off");
 	});
 	test("every state carries the theme glyph that matches its meaning", () => {
 		expect(statusText("strict", "ready", ["a-1"], 3, u)).toBe(`${OK} factory: strict · ${RUN} a-1 · 3 ready`);
 		expect(statusText("strict", "ready", [], 3, u)).toBe(`${OK} factory: strict · ${WARN} no claim · 3 ready`);
 		expect(statusText("off", "ready", [], 0, u)).toBe(`${OFF} factory: off`);
-		expect(statusText("nudge", "error", [], 0, u)).toBe(`${ERR} factory: bd error`);
+		expect(statusText("nudge", "error", [], 0, u, false, "bd")).toBe(`${ERR} factory: bd error`);
 	});
 	test("the ascii preset swaps glyphs and separator", () => {
 		expect(statusText("nudge", "ready", ["a-1"], 1, glyphsOf(ascii))).toBe("[+] factory: nudge - [~] a-1 - 1 ready");
@@ -68,8 +68,8 @@ describe("statusText", () => {
 describe("widget content", () => {
 	test("no surface prints bd internals while setup is required", () => {
 		for (const health of ["no-binary", "no-database"] as const) {
-			const input: ReportInput = { level: "nudge", source: "default", project: { path: "/p" }, global: { path: "/g" }, health, version: "1.3.4", claimed: [], readyCount: 0, blockedCount: 0, stale: true };
-			for (const text of [statusText("nudge", health, [], 0), statusReport(input)]) expect(text).not.toMatch(/no bd|no-binary|no-database|not initialized/);
+			const input: ReportInput = { level: "nudge", source: "default", project: { path: "/p" }, global: { path: "/g" }, health, tracker: "bd", version: "1.3.4", claimed: [], readyCount: 0, blockedCount: 0, stale: true };
+			for (const text of [statusText("nudge", health, [], 0, undefined, false, "bd"), statusReport(input)]) expect(text).not.toMatch(/no bd|no-binary|no-database|not initialized/);
 			expect(statusReport(input)).toContain("bd       setup required · run /factory setup");
 		}
 	});

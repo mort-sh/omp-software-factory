@@ -1,11 +1,10 @@
 {
 	"$comment": "What bun scripts/omp-integration.ts checks in a real omp session (see that script).",
-	"setup": "bun add -g --trust @beads/bd",
+	"setup": "apt-get update && apt-get install --yes --no-install-recommends curl && curl -fsSL https://raw.githubusercontent.com/Dicklesworthstone/beads_rust/main/install.sh | bash && br --version",
 	"prepare": [
-		"bd metrics off",
-		"bd init --skip-agents --non-interactive --quiet",
+		"br init",
 		"test ! -e .codex && test ! -e .cursor && test ! -e .claude",
-		"bd create 'omp-integration task' -t task -p 1"
+		"br create 'omp-integration task' -t task -p 1"
 	],
 	"tools": ["factory_status", "factory_claim", "factory_close", "factory_discover"],
 	"commands": ["factory"],
@@ -18,6 +17,6 @@
 			"expect": "Filed \\S+ \\[P2\\] omp-integration follow-up \\(discovered from \\S+\\)"
 		},
 		{ "call": "factory_close", "arguments": { "reason": "done by omp-integration" }, "expect": "^Closed \\S+\\.$" },
-		{ "tui": "/factory status", "expect": "bd +✓ ready" }
+		{ "tui": "/factory status", "expect": "br +✓ ready" }
 	]
 }

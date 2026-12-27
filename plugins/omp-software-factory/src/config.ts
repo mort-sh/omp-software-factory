@@ -5,7 +5,7 @@
  */
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { isRecord } from "./bd.ts";
+import { isRecord, type Tracker, TRACKERS } from "./bd.ts";
 
 export type Level = "off" | "nudge" | "strict";
 export const LEVELS: readonly Level[] = ["off", "nudge", "strict"];
@@ -20,6 +20,8 @@ export interface Script {
 }
 
 export interface FactoryConfig {
+	/** The Beads command driven: `br` unless a layer says otherwise. */
+	tracker: Tracker;
 	level: Level;
 	strict: { allowPaths: string[]; gateBash: boolean };
 	inject: { readyLimit: number };
@@ -34,6 +36,7 @@ export interface FactoryConfig {
 }
 
 export interface PartialConfig {
+	tracker?: Tracker;
 	level?: Level;
 	strict?: { allowPaths?: string[]; gateBash?: boolean };
 	inject?: { readyLimit?: number };
@@ -50,6 +53,7 @@ export interface PartialConfig {
 export const CONFIG_FILE = "software-factory.json";
 
 export const DEFAULTS: FactoryConfig = {
+	tracker: "br",
 	level: "off",
 	strict: { allowPaths: [".beads/**", "AGENTS.md", "docs/**"], gateBash: false },
 	inject: { readyLimit: 7 },
@@ -94,6 +98,7 @@ function sanitizeScripts(raw: unknown): Record<string, Script> | undefined {
 export function sanitize(raw: unknown): PartialConfig {
 	if (!isRecord(raw)) return {};
 	const out: PartialConfig = {};
+	if ((TRACKERS as readonly unknown[]).includes(raw.tracker)) out.tracker = raw.tracker as Tracker;
 	if (isLevel(raw.level)) out.level = raw.level;
 	if (isRecord(raw.strict)) {
 		const strict: NonNullable<PartialConfig["strict"]> = {};
@@ -206,6 +211,7 @@ export function writeLayer(file: string, changes: readonly LayerChange[]): void 
 export function resolveConfig(global: PartialConfig, project: PartialConfig): FactoryConfig {
 	const pick = <T>(p: T | undefined, g: T | undefined, d: T): T => (p !== undefined ? p : g !== undefined ? g : d);
 	return {
+		tracker: pick(project.tracker, global.tracker, DEFAULTS.tracker),
 		level: pick(project.level, global.level, DEFAULTS.level),
 		strict: {
 			allowPaths: [...pick(project.strict?.allowPaths, global.strict?.allowPaths, DEFAULTS.strict.allowPaths)],
@@ -273,6 +279,7 @@ export function nextLevel(level: Level): Level {
 // ---------------------------------------------------------------------------
 
 export type SettingKey =
+	| "tracker"
 	| "level"
 	| "strict.allowPaths"
 	| "strict.gateBash"
@@ -392,7 +399,7 @@ export const SETTINGS: readonly Setting[] = [
 		summary: "chord that shows every ready bead in the widget, or folds them again",
 		restart: true,
 	},
-	{ key: "debug", path: ["debug"], kind: "boolean", choices: BOOLEAN_CHOICES, accepts: "true or false", summary: "pop up bd problems as notices, not only in the status line", restart: false },
+	{ key: "debug", path: ["debug"], kind: "boolean", choices: BOOLEAN_CHOICES, accepts: "true or false", summary: "pop up tracker problems as notices, not only in the status line", restart: false },
 	{
 		key: "sync",
 		path: ["sync"],
@@ -402,6 +409,7 @@ export const SETTINGS: readonly Setting[] = [
 		summary: "commit .beads/ changes automatically (never pushes)",
 		restart: false,
 	},
+	{ key: "tracker", path: ["tracker"], kind: "enum", choices: TRACKERS, accepts: "br or bd", summary: "Beads command to drive: br (beads_rust) or bd", restart: false },
 ];
 
 export const SETTING_KEYS: readonly SettingKey[] = SETTINGS.map(s => s.key);

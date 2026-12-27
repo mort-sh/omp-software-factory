@@ -63,7 +63,7 @@ This protocol applies when ending a Beads implementation workflow. It is subordi
 ```bash
 cd plugins/omp-software-factory
 bun install
-bun run verify      # typecheck + bun test: unit tests, plus integration tests when bd is installed
+bun run verify      # typecheck + bun test: unit tests, plus integration tests when br or bd is installed
 bun run screenshots # regenerate docs/images/*.svg; rerun after changing src/ui.ts, src/panel.ts or src/render.tsx
                     # (test/screenshots.test.ts fails on stale pictures)
 ```
@@ -72,7 +72,7 @@ From the repository root, `make ci` runs every CI job on the last commit, and `g
 (CONTRIBUTING.md, "Checks"). `bun scripts/release.ts check` runs the release gate alone (the checks in
 `.config/release.json`: `bun run verify` and the tests of the shared scripts). `bun scripts/omp-integration.ts`
 installs the plugin into a throwaway omp home and drives real omp sessions with it (`.config/omp-integration.json`
-says what to check; it needs `bd` on PATH); `--docker` does it with the newest omp in a container, as
+says what to check; it needs `br` on PATH); `--docker` does it with the newest omp in a container, as
 `make ci` does and as GitHub does before a release.
 
 ## GitHub Actions
@@ -104,7 +104,7 @@ tag, bump the version or move mort-mart's pin by hand.
 
 ## Architecture Overview
 
-An Oh My Pi plugin marketplace with one extension, `plugins/omp-software-factory`, that makes Beads (`bd`) the backbone
+An Oh My Pi plugin marketplace with one extension, `plugins/omp-software-factory`, that makes Beads (`br` from beads_rust by default, or `bd`) the backbone
 of omp sessions: it injects a work protocol, gates file edits on a claimed bead, asks for a close or handoff at stop, and
 exposes `/factory` and the `factory_*` tools. `src/index.ts` only wires modules together.
 
@@ -114,7 +114,7 @@ src/
   hooks.ts      event handlers
   gate.ts       pure tool_call classification and decisions
   state.ts      session state and claim reconciliation
-  bd.ts         bd adapter (injected exec, --json, never throws)
+  bd.ts         br/bd adapter (injected exec, --json, never throws)
   config.ts     layered JSON config (defaults <- global <- project)
   protocol.ts   prompt text builders
   ui.ts         what the status line, widget, tool cards, transcript cards and /factory messages say (pure)
@@ -130,4 +130,4 @@ src/
 - Tabs for indentation; TypeScript with `.ts` import specifiers.
 - Pure modules (`gate.ts`, `protocol.ts`, `ui.ts`, `cli.ts`, `panel.ts`) do no I/O and import nothing from the host at runtime; `render.tsx` is the only module that imports pi-tui at runtime.
 - Every hook is wrapped so a failure degrades to a no-op; the extension must never brick a session.
-- `bd` is reached only through the adapter in `bd.ts`, which never throws and uses short timeouts.
+- `br` and `bd` are reached only through the adapter in `bd.ts`, which never throws and uses short timeouts.

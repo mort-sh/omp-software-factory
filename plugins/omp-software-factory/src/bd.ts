@@ -1,14 +1,18 @@
 /**
- * bd adapter: every call goes through an injected exec, uses `--json`, has a
- * short timeout, and never throws. The gate only ever reads `snapshot`.
+ * Tracker adapter for `br` (beads_rust, the default) and `bd` (beads): every call goes through an injected exec,
+ * uses `--json`, has a short timeout, and never throws. The gate only ever reads `snapshot`.
  */
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-/** `installing`: the factory is installing bd on its own (a beads-enabled project on a machine without bd). */
+/** The Beads command in use: `br` (beads_rust: SQLite + JSONL) or `bd` (beads: Dolt). */
+export type Tracker = "br" | "bd";
+export const TRACKERS: readonly Tracker[] = ["br", "bd"];
+
+/** `installing`: the factory is installing the tracker (a beads-enabled project on a machine without it). */
 export type BdHealth = "ready" | "no-binary" | "no-database" | "error" | "installing";
 
-/** No `bd` on PATH or no Beads database here: one user-facing state, fixed by `/factory setup`. */
+/** No tracker on PATH or no Beads database here: one user-facing state, fixed by `/factory setup`. */
 export function needsSetup(health: BdHealth): boolean {
 	return health === "no-binary" || health === "no-database";
 }
@@ -149,7 +153,10 @@ export function toBeads(data: unknown): Bead[] {
 }
 
 function errorOf(data: unknown): string | undefined {
-	if (!isRecord(data) || typeof data.error !== "string") return undefined;
+	if (!isRecord(data)) return undefined;
+	// br: `{ "error": { "code", "message" } }`; bd: `{ "error": "…", "failed": [...] }`.
+	if (isRecord(data.error)) return typeof data.error.message === "string" ? data.error.message : undefined;
+	if (typeof data.error !== "string") return undefined;
 	const failed = Array.isArray(data.failed) ? data.failed.find(isRecord) : undefined;
 	return failed && typeof failed.error === "string" ? failed.error : data.error;
 }
@@ -180,29 +187,61 @@ export interface BdAdapterOptions {
 	busyRetryMs?: readonly number[];
 	/** Wait after a failed automatic `bd bootstrap` before trying again. */
 	repairRetryMs?: number;
+	/** Which command to drive; a function is read on every call, so a settings change applies at once. */
+	tracker?: Tracker | (() => Tracker);
 }
 
-/** One way to install bd, tried in this order by `BdAdapter.install()` and offered by `/factory setup`. */
+/** One way to install a tracker, tried in this order by `BdAdapter.install()` and offered by `/factory setup`. */
 export interface Installer {
 	label: string;
 	command: string;
 	args: string[];
 	/** Arguments that exit 0 when `command` is present (`go` has no `--version` flag). */
 	probe: string[];
+	/** The command line shown to the user, where joining `command` and `args` would lose quoting. */
+	display?: string;
 }
 
-export const INSTALLERS: readonly Installer[] = [
-	{ label: "Install with Homebrew", command: "brew", args: ["install", "beads"], probe: ["--version"] },
-	{ label: "Install with npm", command: "npm", args: ["install", "-g", "@beads/bd"], probe: ["--version"] },
-	{ label: "Install with Go", command: "go", args: ["install", "github.com/steveyegge/beads/cmd/bd@latest"], probe: ["version"] },
-];
+const BR_INSTALL_SCRIPT = "curl -fsSL https://raw.githubusercontent.com/Dicklesworthstone/beads_rust/main/install.sh | bash";
+
+export const INSTALLERS: Readonly<Record<Tracker, readonly Installer[]>> = {
+	br: [
+		{ label: "Install br with Homebrew", command: "brew", args: ["install", "dicklesworthstone/tap/br"], probe: ["--version"] },
+		{ label: "Install br with its install script", command: "bash", args: ["-c", BR_INSTALL_SCRIPT], probe: ["--version"], display: BR_INSTALL_SCRIPT },
+	],
+	bd: [
+		{ label: "Install with Homebrew", command: "brew", args: ["install", "beads"], probe: ["--version"] },
+		{ label: "Install with npm", command: "npm", args: ["install", "-g", "@beads/bd"], probe: ["--version"] },
+		{ label: "Install with Go", command: "go", args: ["install", "github.com/steveyegge/beads/cmd/bd@latest"], probe: ["version"] },
+	],
+};
+const INSTALLER_TOOLS: Readonly<Record<Tracker, string>> = { br: "Homebrew or bash", bd: "Homebrew, npm or Go" };
 export const INSTALL_TIMEOUT_MS = 10 * 60_000;
 
-/** The command line an installer runs, by its label; installers put bd on PATH for every project. */
-export function installCommand(label: string): string | undefined {
-	const installer = INSTALLERS.find(i => i.label === label);
-	return installer ? [installer.command, ...installer.args].join(" ") : undefined;
+export function installerLine(installer: Installer): string {
+	return installer.display ?? [installer.command, ...installer.args].join(" ");
 }
+
+/** The command line an installer runs, by its label; installers put the tracker on PATH for every project. */
+export function installCommand(label: string): string | undefined {
+	const installer = TRACKERS.flatMap(t => INSTALLERS[t]).find(i => i.label === label);
+	return installer ? installerLine(installer) : undefined;
+}
+
+/**
+ * True when `.beads/` holds a `bd` (Dolt) database. `br` must never touch one: it reads `metadata.json`'s
+ * `"database": "dolt"` as a file name, creates an empty SQLite database there and reports no issues.
+ */
+export function isDoltWorkspace(beadsDir: string): boolean {
+	try {
+		const meta: unknown = JSON.parse(fs.readFileSync(path.join(beadsDir, "metadata.json"), "utf8"));
+		return isRecord(meta) && (meta.backend === "dolt" || meta.database === "dolt");
+	} catch {
+		return false;
+	}
+}
+
+export const DOLT_MISMATCH = "this .beads/ is a bd (Dolt) database; run /factory config tracker bd";
 
 /**
  * Where `name` lives when omp's PATH misses it: omp started from a GUI or a non-login shell,
@@ -215,6 +254,7 @@ export function fallbackPaths(name: string, env: Record<string, string | undefin
 		env.GOPATH ? path.join(env.GOPATH, "bin") : undefined,
 		home ? path.join(home, "go", "bin") : undefined,
 		home ? path.join(home, ".local", "bin") : undefined,
+		home ? path.join(home, ".cargo", "bin") : undefined,
 		env.npm_config_prefix ? path.join(env.npm_config_prefix, "bin") : undefined,
 		home ? path.join(home, ".npm-global", "bin") : undefined,
 		"/opt/homebrew/bin",
@@ -269,9 +309,13 @@ export class BdAdapter {
 	repaired: string | undefined;
 
 	readonly #exec: ExecLike;
-	/** `bd`, or the absolute path found by `fallbackPaths` when PATH misses it. */
-	#bin: string;
-	readonly #searchFallbacks: boolean;
+	readonly #tracker: () => Tracker;
+	/** The binary given by options, which replaces both the name and the fallback search. */
+	readonly #fixedBin: string | undefined;
+	/** The absolute path found by `fallbackPaths` when PATH misses the tracker. */
+	#found: { tracker: Tracker; path: string } | undefined;
+	/** The tracker the cached state belongs to. */
+	#detected: Tracker | undefined;
 	#installing: Promise<BdResult<string>> | undefined;
 	readonly #timeout: number;
 	readonly #env: Record<string, string | undefined>;
@@ -288,12 +332,27 @@ export class BdAdapter {
 	constructor(exec: ExecLike, cwd: string, options: BdAdapterOptions = {}) {
 		this.#exec = exec;
 		this.#cwd = cwd;
-		this.#bin = options.bin ?? "bd";
-		this.#searchFallbacks = options.bin === undefined;
+		const tracker = options.tracker ?? "br";
+		this.#tracker = typeof tracker === "function" ? tracker : () => tracker;
+		this.#fixedBin = options.bin;
 		this.#timeout = options.timeoutMs ?? 15_000;
 		this.#env = options.env ?? process.env;
 		this.#busyRetry = options.busyRetryMs ?? BUSY_RETRY_MS;
 		this.#repairRetryMs = options.repairRetryMs ?? REPAIR_RETRY_MS;
+	}
+
+	get tracker(): Tracker {
+		return this.#tracker();
+	}
+
+	/** The configured tracker changed since the last `detect()`: the cached state describes the other one. */
+	get trackerChanged(): boolean {
+		return this.#detected !== undefined && this.#detected !== this.tracker;
+	}
+
+	/** `br` is configured but this `.beads/` belongs to `bd`: nothing may run `br` here. */
+	get mismatch(): boolean {
+		return this.tracker === "br" && this.beadsDir !== undefined && isDoltWorkspace(this.beadsDir);
 	}
 
 	get cwd(): string {
@@ -310,7 +369,7 @@ export class BdAdapter {
 		this.repaired = undefined;
 	}
 
-	/** Run `bd <args> --json`, waiting out a busy workspace for a few seconds at most. Never throws. */
+	/** Run `<tracker> <args> --json`, waiting out a busy workspace for a few seconds at most. Never throws. */
 	async run(args: string[], timeoutMs?: number): Promise<BdResult> {
 		for (let attempt = 0; ; attempt++) {
 			const result = await this.#runOnce(args, timeoutMs);
@@ -321,31 +380,33 @@ export class BdAdapter {
 	}
 
 	async #runOnce(args: string[], timeoutMs?: number): Promise<BdResult | { ok: false; reason: string; busy: true }> {
+		if (this.mismatch) return { ok: false, reason: DOLT_MISMATCH };
 		let result: ExecLikeResult;
 		try {
-			result = await this.#exec(this.#bin, [...args, "--json"], { cwd: this.#cwd, timeout: timeoutMs ?? this.#timeout });
+			result = await this.#exec(this.bin, [...args, "--json"], { cwd: this.#cwd, timeout: timeoutMs ?? this.#timeout });
 		} catch (error) {
 			return { ok: false, reason: error instanceof Error ? error.message : String(error) };
 		}
-		if (result.killed) return { ok: false, reason: "bd timed out" };
+		if (result.killed) return { ok: false, reason: `${this.tracker} timed out` };
 		const parsed = parseJson(result.stdout);
 		const fromErr = parsed.ok ? undefined : parseJson(result.stderr);
 		const data = parsed.ok ? parsed.data : fromErr?.ok ? fromErr.data : undefined;
-		const reported = errorOf(data);
+		// br prints a partial result before the error document (`close` of a closed issue): look at every one.
+		const reported = errorOf(data) ?? (result.code !== 0 ? extractJsonDocs(result.stdout).map(errorOf).find(e => e !== undefined) : undefined);
 		if ((reported || result.code !== 0) && BUSY_RE.test(`${result.stdout}\n${result.stderr}`)) return { ok: false, reason: `${result.stderr}\n${result.stdout}`, busy: true };
 		if (reported) return { ok: false, reason: reported };
 		if (result.code !== 0) {
 			const line = result.stderr.trim().split("\n").find(l => /error/i.test(l)) ?? result.stderr.trim().split("\n").pop();
-			return { ok: false, reason: line || `bd exited with code ${result.code}` };
+			return { ok: false, reason: line || `${this.tracker} exited with code ${result.code}` };
 		}
 		return parsed.ok ? parsed : { ok: false, reason: parsed.reason };
 	}
 
 	get bin(): string {
-		return this.#bin;
+		return this.#fixedBin ?? (this.#found?.tracker === this.tracker ? this.#found.path : this.tracker);
 	}
 
-	/** `bd version` with `bin`; undefined when it cannot run at all. */
+	/** `<tracker> version` with `bin`; undefined when it cannot run at all. */
 	async #probe(bin: string): Promise<ExecLikeResult | undefined> {
 		try {
 			const probe = await this.#exec(bin, ["version", "--json"], { cwd: this.#cwd, timeout: this.#timeout });
@@ -358,13 +419,27 @@ export class BdAdapter {
 	/** Probe the binary and the database. Sets and returns `health`. Never throws. While installing, reports that. */
 	async detect(): Promise<BdHealth> {
 		if (this.#installing) return this.health;
+		if (this.trackerChanged) {
+			this.#generation++;
+			this.#refreshing = undefined;
+			this.snapshot = EMPTY_SNAPSHOT;
+			this.version = undefined;
+			this.lastError = undefined;
+		}
+		const tracker = this.tracker;
+		this.#detected = tracker;
 		this.beadsDir = findBeadsDir(this.#cwd, this.#env);
-		let probe = await this.#probe(this.#bin);
-		if (!probe && this.#searchFallbacks) {
-			for (const candidate of fallbackPaths("bd", this.#env)) {
+		if (this.mismatch) {
+			this.version = undefined;
+			this.lastError = DOLT_MISMATCH;
+			return this.#setHealth("error");
+		}
+		let probe = await this.#probe(this.bin);
+		if (!probe && this.#fixedBin === undefined) {
+			for (const candidate of fallbackPaths(tracker, this.#env)) {
 				probe = await this.#probe(candidate);
 				if (probe) {
-					this.#bin = candidate;
+					this.#found = { tracker, path: candidate };
 					break;
 				}
 			}
@@ -374,7 +449,7 @@ export class BdAdapter {
 			return this.#setHealth("no-binary");
 		}
 		if (probe.killed) {
-			this.lastError = "bd timed out";
+			this.lastError = `${tracker} timed out`;
 			return this.#setHealth("error");
 		}
 		const parsed = parseJson(probe.stdout);
@@ -385,7 +460,7 @@ export class BdAdapter {
 	}
 
 	/**
-	 * Install bd with the first installer present here (Homebrew, npm, Go), then detect again.
+	 * Install the tracker with the first of its installers whose tool is present here, then detect again.
 	 * Concurrent calls share one run; `health` reads `installing` meanwhile. Ok with the installer's label.
 	 */
 	install(): Promise<BdResult<string>> {
@@ -397,9 +472,10 @@ export class BdAdapter {
 
 	async #doInstall(): Promise<BdResult<string>> {
 		this.#setHealth("installing");
+		const tracker = this.tracker;
 		const failures: string[] = [];
 		let used: string | undefined;
-		for (const installer of INSTALLERS) {
+		for (const installer of INSTALLERS[tracker]) {
 			const tool = await this.#findTool(installer.command, installer.probe);
 			if (!tool) continue;
 			try {
@@ -415,11 +491,11 @@ export class BdAdapter {
 		}
 		this.#installing = undefined;
 		const health = await this.detect();
-		if (used && health === "no-binary") return { ok: false, reason: `${used.toLowerCase()} finished, but bd is still not found` };
+		if (used && health === "no-binary") return { ok: false, reason: `${used.toLowerCase()} finished, but ${tracker} is still not found` };
 		if (used) return { ok: true, data: used };
 		return {
 			ok: false,
-			reason: failures.length > 0 ? failures.join("; ") : "no installer found (Homebrew, npm or Go)",
+			reason: failures.length > 0 ? failures.join("; ") : `no installer found (${INSTALLER_TOOLS[tracker]})`,
 		};
 	}
 
@@ -476,7 +552,7 @@ export class BdAdapter {
 			// bd 1.3.4 answers an empty rename in plain text even with --json: the exit code is the result.
 			let failure: string | undefined;
 			try {
-				const renamed = await this.#exec(this.#bin, ["rename-prefix", prefix], { cwd: this.#cwd, timeout: this.#timeout });
+				const renamed = await this.#exec(this.bin, ["rename-prefix", prefix], { cwd: this.#cwd, timeout: this.#timeout });
 				if (renamed.code !== 0 || renamed.killed) failure = renamed.killed ? "bd timed out" : shortReason(renamed.stderr) || `exit ${renamed.code}`;
 			} catch (error) {
 				failure = error instanceof Error ? error.message : String(error);
@@ -507,16 +583,20 @@ export class BdAdapter {
 		const startedAt = Date.now();
 		const generation = this.#generation;
 		// Sequential on purpose: embedded-mode bd is single-writer and dislikes concurrent opens.
-		let ready = await this.run(["ready", "--limit", "50"]);
+		const br = this.tracker === "br";
+		const readyArgs = br ? ["ready", "--limit", "50", "--sort", "priority"] : ["ready", "--limit", "50"];
+		let ready = await this.run(readyArgs);
 		// Whichever path notices a missing database (session start, the refresh timer, a bd command) repairs it.
+		// br needs none of this: it rebuilds its database from issues.jsonl by itself.
 		let repairFailure: string | undefined;
-		if (!ready.ok && NO_DATABASE_RE.test(ready.reason)) {
+		if (!br && !ready.ok && NO_DATABASE_RE.test(ready.reason)) {
 			repairFailure = await this.#repair();
-			if (repairFailure === undefined) ready = await this.run(["ready", "--limit", "50"]);
+			if (repairFailure === undefined) ready = await this.run(readyArgs);
 			if (!ready.ok && NO_DATABASE_RE.test(ready.reason)) repairFailure ??= `bd bootstrap ran, but bd still finds no database for ${this.beadsDir ?? this.#cwd}`;
 		}
 		const inProgress = ready.ok ? await this.run(["list", "--status", "in_progress", "--limit", "0"]) : ready;
-		const blocked = inProgress.ok ? await this.run(["blocked"]) : inProgress;
+		// br caps `blocked` at 50 unless told otherwise.
+		const blocked = inProgress.ok ? await this.run(br ? ["blocked", "--limit", "0"] : ["blocked"]) : inProgress;
 		if (generation !== this.#generation) return this.snapshot;
 		if (!ready.ok || !inProgress.ok) {
 			this.lastError = !ready.ok ? (repairFailure ?? ready.reason) : !inProgress.ok ? inProgress.reason : undefined;
@@ -539,11 +619,26 @@ export class BdAdapter {
 
 	/** Claim `id`, or the top ready bead when omitted. */
 	async claim(id?: string): Promise<BdResult<Bead>> {
+		if (!id && this.tracker === "br") return this.#claimTop();
 		const result = await this.run(id ? ["update", id, "--claim"] : ["ready", "--claim"]);
 		if (!result.ok) return result;
 		const bead = toBeads(result.data)[0];
-		if (!bead) return { ok: false, reason: id ? `bd returned no bead for ${id}` : "no ready beads to claim" };
+		if (!bead) return { ok: false, reason: id ? `${this.tracker} returned no bead for ${id}` : "no ready beads to claim" };
 		return { ok: true, data: bead };
+	}
+
+	/** br has no `ready --claim`: claim the first unassigned ready bead that nobody else takes first. */
+	async #claimTop(): Promise<BdResult<Bead>> {
+		const ready = await this.run(["ready", "--unassigned", "--sort", "priority", "--limit", "5"]);
+		if (!ready.ok) return ready;
+		let reason = "no ready beads to claim";
+		for (const candidate of toBeads(ready.data)) {
+			const claimed = await this.claim(candidate.id);
+			// `update --claim` answers without the type, so keep what `ready` said.
+			if (claimed.ok) return { ok: true, data: { ...candidate, status: claimed.data.status, ...(claimed.data.assignee ? { assignee: claimed.data.assignee } : {}) } };
+			reason = claimed.reason;
+		}
+		return { ok: false, reason };
 	}
 
 	async close(id: string, reason: string): Promise<BdResult<Bead>> {
@@ -569,7 +664,7 @@ export class BdAdapter {
 		const result = await this.run(args);
 		if (!result.ok) return result;
 		const bead = toBeads(result.data)[0];
-		return bead ? { ok: true, data: bead } : { ok: false, reason: "bd create returned no bead" };
+		return bead ? { ok: true, data: bead } : { ok: false, reason: `${this.tracker} create returned no bead` };
 	}
 
 	/** `child` depends on (is blocked by) `blocker`. */
@@ -579,9 +674,11 @@ export class BdAdapter {
 
 	/**
 	 * Where bd's auto-export writes the issues (`export.path`, relative to the Beads dir), or undefined while
-	 * `export.auto` is off: then the project keeps no JSONL and the sync writes none.
+	 * `export.auto` is off: then the project keeps no JSONL and the sync writes none. br writes its JSONL after
+	 * every change, so there is never anything to export.
 	 */
 	async autoExportPath(): Promise<BdResult<string | undefined>> {
+		if (this.tracker === "br") return { ok: true, data: undefined };
 		const value = async (key: string): Promise<BdResult<string>> => {
 			const result = await this.run(["config", "get", key]);
 			if (!result.ok) return result;
@@ -601,7 +698,7 @@ export class BdAdapter {
 	 */
 	async exportTo(file: string): Promise<BdResult> {
 		try {
-			const result = await this.#exec(this.#bin, ["export", "-o", file], { cwd: this.#cwd, timeout: this.#timeout });
+			const result = await this.#exec(this.bin, ["export", "-o", file], { cwd: this.#cwd, timeout: this.#timeout });
 			if (result.killed) return { ok: false, reason: "bd export timed out" };
 			if (result.code !== 0) return { ok: false, reason: shortReason(`${result.stderr}\n${result.stdout}`.trim()) || `bd export exited with code ${result.code}` };
 			return { ok: true, data: undefined };
@@ -611,14 +708,27 @@ export class BdAdapter {
 	}
 
 	async init(options: { stealth?: boolean } = {}): Promise<BdResult<string>> {
-		const args = ["init", "--skip-agents", "--quiet", "--non-interactive"];
-		if (options.stealth) args.push("--stealth");
+		const tracker = this.tracker;
+		const args = tracker === "br" ? ["init"] : ["init", "--skip-agents", "--quiet", "--non-interactive"];
+		if (options.stealth && tracker === "bd") args.push("--stealth");
 		try {
-			const result = await this.#exec(this.#bin, args, { cwd: this.#cwd, timeout: 60_000 });
-			if (result.code !== 0) return { ok: false, reason: shortReason(result.stderr) || `bd init exited with code ${result.code}` };
+			const result = await this.#exec(this.bin, args, { cwd: this.#cwd, timeout: 60_000 });
+			if (result.code !== 0) return { ok: false, reason: shortReason(result.stderr) || `${tracker} init exited with code ${result.code}` };
+			if (options.stealth && tracker === "br") await this.#excludeFromGit();
 			return { ok: true, data: result.stdout.trim() };
 		} catch (error) {
 			return { ok: false, reason: error instanceof Error ? error.message : String(error) };
 		}
+	}
+
+	/** br has no stealth mode: keep `.beads/` out of git through the clone's own exclude file. */
+	async #excludeFromGit(): Promise<void> {
+		const found = await this.#exec("git", ["rev-parse", "--git-path", "info/exclude"], { cwd: this.#cwd, timeout: this.#timeout });
+		if (found.code !== 0) return; // not a git repository: nothing to keep it out of
+		const file = path.resolve(this.#cwd, found.stdout.trim());
+		const text = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
+		if (text.split("\n").includes(".beads/")) return;
+		fs.mkdirSync(path.dirname(file), { recursive: true });
+		fs.appendFileSync(file, `${text && !text.endsWith("\n") ? "\n" : ""}.beads/\n`);
 	}
 }

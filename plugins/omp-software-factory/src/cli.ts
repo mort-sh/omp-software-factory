@@ -69,7 +69,7 @@ interface Subcommand {
 }
 
 const SUBCOMMANDS: readonly Subcommand[] = [
-	{ name: "status", topic: "status", summary: "settings, bd health and the bead queue" },
+	{ name: "status", topic: "status", summary: "settings, tracker health and the bead queue" },
 	{ name: "off", topic: "level", summary: "level off: inert apart from /factory" },
 	{ name: "nudge", topic: "level", summary: "level nudge: inject bead state, remind, never block" },
 	{ name: "strict", topic: "level", summary: "level strict: block edits until a bead is claimed" },
@@ -79,7 +79,7 @@ const SUBCOMMANDS: readonly Subcommand[] = [
 	{ name: "preset", topic: "preset", summary: "apply, save or delete a preset" },
 	{ name: "script", topic: "script", summary: "list, add or remove scripts" },
 	{ name: "run", topic: "run", summary: "run a script" },
-	{ name: "debug", topic: "debug", summary: "pop up bd problems as notices (toggle, or on|off)" },
+	{ name: "debug", topic: "debug", summary: "pop up tracker problems as notices (toggle, or on|off)" },
 	{ name: "help", topic: "help", summary: "short help, or help <topic>" },
 ];
 
@@ -106,7 +106,7 @@ const SCRIPT_ADD_FLAGS = ["--check", "--global"];
 
 const FLAG_HELP: Readonly<Record<string, string>> = {
 	"--global": "the global file (every project) instead of this project",
-	"--yes": "no questions: run bd init",
+	"--yes": "no questions: run br init (or bd init)",
 	"--stealth": "keep .beads/ out of git",
 	"--check": "list the script to the agent as a check before closing a bead",
 };
@@ -119,7 +119,7 @@ const TOPIC_HELP: Readonly<Record<Topic, string>> = {
 	preset: "apply, save and delete presets",
 	script: "add, remove and list scripts",
 	run: "run a script",
-	debug: "bd problem notices",
+	debug: "tracker problem notices",
 	help: "the short help",
 };
 
@@ -160,10 +160,10 @@ const USAGE: Record<Topic, readonly string[]> = {
 		"/factory off|nudge|strict [--global]   set the level for this project (--global: the global default)",
 		"/factory reset                         drop the project level and inherit the global one",
 	],
-	status: ["/factory status   re-check bd, then show each layer's level, bd health and the bead queue"],
+	status: ["/factory status   re-check the tracker, then show each layer's level, tracker health and the bead queue"],
 	setup: [
-		"/factory setup                     guided: find bd (with install help), bd init, pick a level or preset",
-		"/factory setup --yes [--stealth]   no questions: bd init only (--stealth keeps .beads/ out of git)",
+		"/factory setup                     guided: find br or bd (with install help), init, pick a level or preset",
+		"/factory setup --yes [--stealth]   no questions: init only (--stealth keeps .beads/ out of git)",
 	],
 	config: [
 		"/factory config                                   every setting, its value and the layer it comes from",
@@ -185,7 +185,7 @@ const USAGE: Record<Topic, readonly string[]> = {
 		"/factory run <name>                                         run a script and show its output",
 	],
 	run: ["/factory run <name>   run a script in the project directory and show its output and exit status"],
-	debug: ["/factory debug [on|off] [--global]   pop up bd problems as notices (no argument: toggle; --global: the global file)"],
+	debug: ["/factory debug [on|off] [--global]   pop up tracker problems as notices (no argument: toggle; --global: the global file)"],
 	help: ["/factory help [<topic>]   topics: level, status, setup, config, preset, script, run, debug"],
 };
 
@@ -198,7 +198,7 @@ const DETAILS: Record<Topic, readonly string[]> = {
 	],
 	status: [],
 	setup: [
-		"Setup never installs bd on its own: the guided flow shows the install commands and runs one only after you confirm.",
+		"Setup never installs br or bd on its own: the guided flow shows the install commands and runs one only after you confirm.",
 		"Running it again on a set-up project changes nothing.",
 	],
 	config: ["Keys:", ...SETTINGS.map(s => `  ${s.key.padEnd(18)} ${s.accepts}; ${s.summary}${s.restart ? " (restart omp to apply)" : ""}`), 'add/remove start from the inherited list when the layer has none. "" sets an empty list.'],
@@ -214,8 +214,8 @@ const DETAILS: Record<Topic, readonly string[]> = {
 	],
 	run: ["Runs from the project directory with a 10 minute timeout. Scripts: /factory script."],
 	debug: [
-		"Off (default): bd problems show only in the status line (factory: bd error); /factory status has the detail.",
-		"On: they also pop up as warnings, with bd's error message. Same as /factory config debug true|false.",
+		"Off (default): tracker problems show only in the status line (factory: br error); /factory status has the detail.",
+		"On: they also pop up as warnings, with the tracker's error message. Same as /factory config debug true|false.",
 	],
 	help: [],
 };
@@ -544,8 +544,8 @@ function candidates(words: readonly string[], catalog: Catalog): { values: Candi
 			if (words.length === 1) {
 				return {
 					values: [
-						{ value: "on", description: "pop up bd problems as notices" },
-						{ value: "off", description: "bd problems only in the status line" },
+						{ value: "on", description: "pop up tracker problems as notices" },
+						{ value: "off", description: "tracker problems only in the status line" },
 					],
 					flags: FLAGS.debug,
 				};

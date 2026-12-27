@@ -5,7 +5,7 @@
 		"name": "mort-sh"
 	},
 	"metadata": {
-		"description": "Make Beads (bd) the backbone of every Oh My Pi session",
+		"description": "Make Beads (br or bd) the backbone of every Oh My Pi session",
 		"pluginRoot": "./plugins"
 	},
 	"plugins": [

@@ -5,7 +5,7 @@
 <h1 align="center">software factory for omp</h1>
 
 <p align="center">
-  Makes <a href="https://github.com/gastownhall/beads">Beads</a> (<code>bd</code>) the backbone of every
+  Makes <a href="https://github.com/Dicklesworthstone/beads_rust">Beads</a> (<code>br</code>, or <code>bd</code>) the backbone of every
   <a href="https://omp.sh">omp</a> session: claim before you edit, close when done.
 </p>
 
@@ -15,16 +15,16 @@
 
 An omp extension that pulls work from a Beads dependency graph, requires a claim before files are touched, asks for a
 close or handoff when the agent stops, and carries that state through compaction, `/branch` and resume. It does not
-replace `bd`, keeps no task list of its own, and never bricks a session. In a workspace with no `.beads/` it draws nothing
-until you run `/factory`, which sets Beads up; until `bd` is installed and the project has a `.beads/` database it shows one
-hint to run `/factory setup` and enforces nothing; if `bd` errors or hangs, it shows one notice and stops enforcing.
+replace `br` or `bd`, keeps no task list of its own, and never bricks a session. In a workspace with no `.beads/` it draws nothing
+until you run `/factory`, which sets Beads up; until `br` is installed and the project has a `.beads/` database it shows one
+hint to run `/factory setup` and enforces nothing; if `br` errors or hangs, it shows one notice and stops enforcing.
 
 | Piece | What it does |
 |---|---|
 | **Protocol injection** | Adds a short work protocol and the live ready queue to the agent's context, so it picks up beads without being told to. |
-| **Claim gate** | Tracks which beads this session has claimed, whether the agent used `bd` in bash or the `factory_*` tools. In `strict`, blocks file edits until the session holds a claimed bead; the block message names the exact next step. |
+| **Claim gate** | Tracks which beads this session has claimed, whether the agent used `br` or `bd` in bash or the `factory_*` tools. In `strict`, blocks file edits until the session holds a claimed bead; the block message names the exact next step. |
 | **Stop gate** | Asks the agent to close or hand off its beads before it stops. |
-| **Status line** | Shows problems under the prompt (`no claim` in `strict`, setup required, `bd error`, `sync failed`), each with a glyph from omp's symbol preset; without the TUI widget it also shows the level, claimed beads and the ready count. |
+| **Status line** | Shows problems under the prompt (`no claim` in `strict`, setup required, `br error`, `sync failed`), each with a glyph from omp's symbol preset; without the TUI widget it also shows the level, claimed beads and the ready count. |
 | **Widget** | On by default (`"widget": false` hides it): a rounded box, the last block below the prompt, with this session's claimed beads and the top three ready beads. It survives `/new` and `/resume`. |
 | **`/factory`** | One place to manage the extension: level, settings, presets and scripts in one control panel, and guided Beads setup (`/factory setup`). |
 | **`factory_*` tools** | Let the agent claim, close, discover and plan beads, and read the queue. The tools draw their own cards in the transcript. |
@@ -65,7 +65,7 @@ Then run `/factory status`.
 
 ## Attribution
 
-Built on [Beads](https://github.com/gastownhall/beads) by gastownhall and [Oh My Pi](https://github.com/can1357/oh-my-pi).
+Built on [beads_rust](https://github.com/Dicklesworthstone/beads_rust) by Jeffrey Emanuel, [Beads](https://github.com/gastownhall/beads) by gastownhall and [Oh My Pi](https://github.com/can1357/oh-my-pi).
 Licensed under [MIT](LICENSE).
 
 <p align="center">

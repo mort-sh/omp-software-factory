@@ -3,12 +3,12 @@
  * hooks, tools and the /factory command.
  */
 import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
-import { BdAdapter, type BdAdapterOptions, type ExecLike, extractJsonDocs, isRecord, needsSetup, type Snapshot } from "./bd.ts";
+import { BdAdapter, type BdAdapterOptions, DOLT_MISMATCH, type ExecLike, extractJsonDocs, isRecord, needsSetup, type Snapshot } from "./bd.ts";
 import { type LayerChange, type Level, type LoadedConfig, layerPath, loadConfig, type Scope, type Script, writeLayer } from "./config.ts";
 import { bdInvocations } from "./gate.ts";
 import type { WidgetMount } from "./render.tsx";
 import { BeadsSync, type SyncOptions } from "./sync.ts";
-import { type Glyphs, INSTALL_OFFER, type ScriptRun, type ShortcutConflictInfo, statusText, type WidgetView, widgetLines } from "./ui.ts";
+import { type Glyphs, installOffer, type ScriptRun, type ShortcutConflictInfo, statusText, type WidgetView, widgetLines } from "./ui.ts";
 
 export const NAMESPACE = "io.github.mort-sh.omp-software-factory";
 export const STATE_ENTRY = `${NAMESPACE}.state`;
@@ -69,6 +69,7 @@ const VALUE_FLAGS: ReadonlySet<string> = new Set([
 	"--notes", "--append-notes", "--design", "--priority", "-p", "--title", "--description", "-d", "--type", "-t",
 	"--limit", "-n", "--session", "--if-assignee", "--if-status", "--label", "-l", "--parent", "--deps", "--sort",
 	"--acceptance", "--estimate", "--due", "--defer", "--external-ref", "--body-file", "--metadata",
+	"--lock-timeout", "--transition-comment",
 ]);
 const TEXT_CLAIM_RE = /Claimed issue:\s*([^\s—:,]+)/g;
 const TEXT_ALREADY_CLAIMED_RE = /already claimed/i;
@@ -188,11 +189,12 @@ export function reconcileBdCommand(command: string, output: string, isError: boo
 	return delta;
 }
 
-/** bd subcommands that only read. `ready --claim` and `doctor --fix` write; see `bdCommandWrites`. */
+/** br and bd subcommands that only read. `ready --claim` and `doctor --fix`/`--repair` write; see `bdCommandWrites`. */
 const READ_ONLY_BD: ReadonlySet<string> = new Set([
 	"ready", "show", "list", "blocked", "search", "stats", "status", "info", "version", "help", "prime", "count", "query",
 	"where", "onboard", "quickstart", "graph", "orphans", "stale", "lint", "human", "context", "recall", "memories",
-	"children", "doctor",
+	"children", "doctor", "schema", "capabilities", "robot-docs", "coordination", "scheduler", "changelog",
+	"completions", "vcs-status",
 ]);
 /** Read-only second words of bd command groups. */
 const READ_ONLY_BD_NESTED: Readonly<Record<string, ReadonlySet<string>>> = {
@@ -214,7 +216,7 @@ export function bdCommandWrites(command: string): boolean {
 		const { sub, ids, flags } = parsed;
 		if (flags.has("--help") || flags.has("-h") || flags.has("--dry-run")) return false;
 		if (sub === "ready") return flags.has("--claim");
-		if (sub === "doctor") return flags.has("--fix");
+		if (sub === "doctor") return flags.has("--fix") || flags.has("--repair");
 		if (READ_ONLY_BD.has(sub)) return false;
 		const second = ids[0];
 		if (sub === "comments") return second === "add";
@@ -329,7 +331,7 @@ export class Factory {
 		this.agentDir = options.agentDir;
 		this.exec = options.exec;
 		this.config = loadConfig(options.agentDir, options.cwd);
-		this.bd = new BdAdapter(options.exec, options.cwd, options.bd);
+		this.bd = new BdAdapter(options.exec, options.cwd, { tracker: () => this.config.effective.tracker, ...options.bd });
 		this.#appendEntry = options.appendEntry;
 		this.#now = options.now ?? Date.now;
 		this.#widget = options.widget;
@@ -397,6 +399,7 @@ export class Factory {
 	writeSettings(scope: Scope, changes: readonly LayerChange[]): void {
 		writeLayer(layerPath(this.config, scope), changes);
 		this.reloadConfig();
+		if (this.bd.trackerChanged) void this.redetect();
 		this.updateUi();
 	}
 
@@ -412,6 +415,17 @@ export class Factory {
 		this.reconcileSnapshot(this.bd.snapshot);
 		this.updateUi();
 		this.announceRepair();
+		this.announceMismatch();
+	}
+
+	/** `br` configured in a `bd` project: say once how to fix it, or the factory would just look broken. */
+	announceMismatch(): void {
+		if (!this.bd.mismatch || this.isSubagent || this.level === "off" || !once(`dolt:${this.cwd}`)) return;
+		try {
+			this.ctx?.ui.notify(`factory: ${DOLT_MISMATCH}. Nothing was changed.`, "warning");
+		} catch {
+			// a closed UI must not break detection
+		}
 	}
 
 	/**
@@ -422,7 +436,7 @@ export class Factory {
 	offerInstall(): void {
 		if (this.bd.health !== "no-binary" || !this.bd.beadsDir || this.isSubagent || this.level === "off" || !once("install-bd")) return;
 		try {
-			this.ctx?.ui.notify(INSTALL_OFFER, "info");
+			this.ctx?.ui.notify(installOffer(this.bd.tracker), "info");
 		} catch {
 			// a closed UI must not break the session
 		}
@@ -588,7 +602,7 @@ export class Factory {
 			// problems only, so the status line stays right under the prompt.
 			const quiet = shows && ctx.mode === "tui" && this.#widget !== undefined && this.active && !syncFailed && !(this.level === "strict" && this.claimed.size === 0);
 			// With the factory off nothing is drawn: no widget and no status line. /factory turns it back on.
-			const status = !draws || quiet || this.level === "off" ? undefined : statusText(this.level, this.bd.health, this.claimedIds, this.bd.snapshot.ready.length, glyphs, syncFailed);
+			const status = !draws || quiet || this.level === "off" ? undefined : statusText(this.level, this.bd.health, this.claimedIds, this.bd.snapshot.ready.length, glyphs, syncFailed, this.bd.tracker);
 			if (status !== this.#lastStatus) {
 				this.#lastStatus = status;
 				ctx.ui.setStatus(STATUS_KEY, status);

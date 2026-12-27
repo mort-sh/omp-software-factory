@@ -230,7 +230,7 @@ function hero(theme: ResolvedTheme): Grid {
 const widgetPicture = (theme: ResolvedTheme): Grid => toCells(widgetRows(theme, PAIR_COLUMNS), PAIR_COLUMNS, frameOf(theme));
 
 /**
- * The control panel over a real Factory in a throwaway project (no bd: `exec` answers as bd 1.3.4 would). The
+ * The control panel over a real Factory in a throwaway project (no br: `exec` answers as br would). The
  * snapshot's machine-specific facts (paths, queue) are pinned so the picture is the same on every machine.
  */
 function panelPicture(tab: PanelTab | "setup", theme: ResolvedTheme): Grid {
@@ -249,7 +249,7 @@ function panelPicture(tab: PanelTab | "setup", theme: ResolvedTheme): Grid {
 			data: () => ({
 				...real.data(),
 				health: tab === "setup" ? "no-database" : "ready",
-				version: "1.3.4",
+				version: "0.7.6",
 				beadsDir: tab === "setup" ? undefined : ".beads",
 				claimed: [CLAIMED.id],
 				readyCount: READY.length,
